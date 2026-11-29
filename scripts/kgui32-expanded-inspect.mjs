@@ -1,8 +1,8 @@
 import {inspectGUI} from './kgui32-inspect.mjs';
 // Read actual resident producers, CPU frames and page tables. No RAM writes.
-export async function inspectExpanded(page,{compact=false,clients=false}={}){
+export async function inspectExpanded(page,{compact=false,clients=false,screens=false}={}){
  const gui=await inspectGUI(page,{pageTables:!compact});if(!gui)return null;
- return page.evaluate(({gui,compact,clients})=>{
+ return page.evaluate(({gui,compact,clients,screens})=>{
   const n=window.np2debug?.np2;if(!n)return null;
   const read=(p,l)=>atob(n.readMemoryBase64(p,l).base64),w=(s,o)=>s.charCodeAt(o)|s.charCodeAt(o+1)<<8,d=(s,o)=>(w(s,o)|w(s,o+2)<<16)>>>0;
   let at=window.kguiExpandedManager;
@@ -11,7 +11,7 @@ export async function inspectExpanded(page,{compact=false,clients=false}={}){
   const legacy=read(d(m,252),compact?24:4240);if(w(legacy,22))return null;
   const r=compact?null:read(d(m,248),1084),slots=[];
   for(let id=0;id<capacity;id++){
-   const v=read(d(m,184+id*4),compact?44:2044),u=read(d(m,216+id*4),60),kind=w(m,152+id*2),p=read(d(m,200+id*4),1024),pd=d(v,12);
+   const v=read(d(m,184+id*4),compact&&!screens?44:2044),u=read(d(m,216+id*4),60),kind=w(m,152+id*2),p=read(d(m,200+id*4),1024),pd=d(v,12);
    const tables=!compact&&pd&&([1,2,3,4].includes(w(v,0)))?read(pd,12288):null;
    const f=read(d(m,232+id*4),76);
    slots.push({id,kind,abi:w(m,160+id*2),generation:d(m,168+id*4),state:w(v,0),fault:w(v,4),revision:w(v,6),counter:d(v,32),physical:d(v,16),pd,eip:d(v,20),eflags:d(v,24),screen:v.slice(44),
@@ -29,5 +29,5 @@ export async function inspectExpanded(page,{compact=false,clients=false}={}){
   }
   if(producer){const arena=d(producer,20),ready=d(producer,32);bridge={arena,ready,clients:ready?Array.from({length:capacity},(_,id)=>{const c=read(arena*16+id*4096+3200,76);return {generation:d(c,0),token:d(c,4),revision:d(c,8),width:d(c,12),height:d(c,16),title:c.slice(44,76).split('\0')[0]};}):[]};}
   return {gui,address:at,capacity,profile:w(m,260),slots,events,bridge};
- },{gui,compact,clients});
+ },{gui,compact,clients,screens});
 }

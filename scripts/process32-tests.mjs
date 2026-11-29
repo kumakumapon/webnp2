@@ -62,20 +62,22 @@ export async function processTests(p,video,suite){
  const f=await h.boot(null,h.legacy);await prime(p);await p.run(0,'PROCTEST.EXE 2');s=await until(s=>{assert(!raw(s)[15]);return raw(s)[1]===6;},'complete FD same process/pipe diagnostics',600000);assert.equal(raw(s)[6],70001);assert.equal(sha(await h.disk('fd1')),sha(h.legacy));await p.cleanup(f);p.pass('Complete FD fallback runs the same process and binary-pipe diagnostics without media changes');}
 }
 export async function shellInput(p,text){
- const {h,until}=p;
+ // The key counter remains available while a foreground child waits on stdin.
+ const {h,untilProcess}=p;
  let acknowledged;
  for(const c of text){
   await p.focus(0);
-  const events=raw(await p.inspect())[9],key=c.charCodeAt(0);
+  const before=await untilProcess(s=>raw(s)[0]===0x3248534b,'shell input ready');
+  const events=raw(before)[9],generation=before.expanded.slots[0].generation,key=c.charCodeAt(0);
   if(c==='\r')await h.key('ENTER');else await h.type(c);
-  acknowledged=await until(s=>raw(s)[9]>events&&raw(s)[11]===key,'shell acknowledges key '+key);
+  acknowledged=await untilProcess(s=>s.expanded.slots[0].generation===generation&&raw(s)[9]>events&&raw(s)[11]===key,'shell acknowledges key '+key);
  }
  return acknowledged;
 }
-async function command(p,line,expected=0){const before=raw(await p.inspect())[8];await shellInput(p,line+'\r');const s=await p.until(s=>proc(s)&&raw(s)[8]>before&&raw(s)[1]===1,'foreground completes '+line,600000);assert.equal(raw(s)[7]|0,expected);assert.equal(active(s).length,1);reclaimed(s);return s;}
-async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.until(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
+async function command(p,line,expected=0){const before=raw(await p.untilProcess(s=>raw(s)[1]===1,'shell prompt'))[8];await shellInput(p,line+'\r');const s=await p.untilProcess(s=>raw(s)[8]>before&&raw(s)[1]===1,'foreground completes '+line,600000);assert.equal(raw(s)[7]|0,expected);assert.equal(active(s).length,1);reclaimed(s);return s;}
+async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.untilProcess(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
 export async function shellTests(p){
- const {h,until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
+ const {h,untilProcess:until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
  let vector=await h.bootHdd(fixture,true,32);await shell(p);let s=await command(p,'KTOOL32.EXE echo mixed | KTOOL32.EXE upper >OUT.TXT');assert.equal(raw(s)[4],7);await command(p,'KTOOL32.EXE cat <IN.BIN >COPY.BIN');let exported=await h.disk('hdd'),disk=assertHddProtected(fixture,exported);assert.deepEqual(disk.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(disk.files.get('WORK/COPY.BIN'),input);
  await command(p,'KTOOL32.EXE echo one two | KTOOL32.EXE upper | KTOOL32.EXE wc >COUNT.TXT');
  disk=assertHddProtected(fixture,await h.disk('hdd'));
@@ -95,14 +97,14 @@ export async function shellTests(p){
  reclaimed(s);
  p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostic output and one owned background job');
  for(const [line,error] of [['KTOOL32.EXE exit 7 | KTOOL32.EXE cat | KTOOL32.EXE wc >OUT.TXT',-7],['ARGS32.EXE >OUT.TXT',-38],['KTOOL32.EXE echo changed >LOCK.TXT',-13]]){const before=await h.disk('hdd');await command(p,line,error);const after=assertHddProtected(before,await h.disk('hdd'));assert.deepEqual(after.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(after.files.get('WORK/LOCK.TXT'),original);assert(![...after.files.keys()].some(n=>/\.(TMP|BAK)$/.test(n)));}
- const staleCommand=raw(await p.inspect())[8];
+ const staleCommand=raw(await until(s=>raw(s)[1]===1,'shell prompt before stale redirection'))[8];
  const submitted=await shellInput(p,'KTOOL32.EXE cat >STALE.TXT\r');
  const capturesRevision=s=>raw(s)[1]===2&&active(s).some(t=>t.parent&&t.state===2);
  if(!capturesRevision(submitted))await until(capturesRevision,'redirect captures original revision');
  await p.launch('editor',2);await p.end(2);await p.run(2,'KGEDIT.EXE work STALE.TXT');await until(s=>p.samples(s,2)[0]===0x3345474b&&p.samples(s,2)[4]===original.toString().replaceAll('\r','').length,'peer editor opens captured destination');await p.appKey(2,'Z');await p.appKey(2,'CTRL+S');await until(s=>p.samples(s,2)[8]===0&&!p.samples(s,2)[12],'peer publishes newer revision');await p.end(2);const newer=Buffer.from(inspectHdd(await h.disk('hdd')).files.get('WORK/STALE.TXT'));assert.notDeepEqual(newer,original);
  await p.focus(0);await h.key('CTRL+D');s=await until(s=>raw(s)[8]>staleCommand&&raw(s)[1]===1,'stale redirection refuses commit',600000);assert.equal(raw(s)[7]|0,-116);assert.deepEqual(assertHddProtected(fixture,await h.disk('hdd')).files.get('WORK/STALE.TXT'),newer);reclaimed(s);p.pass('A peer edits the captured destination while cat waits; stale shell commit retains the newer original and closes all stream/file handles');
  p.pass('F2 launches actual CPL3 shell; quoted single pipeline redirects exact output and 70001 binary input bytes; nonzero child, incompatible legacy writer and read-only destination preserve originals and leave no TMP/BAK');
- const completed=raw(await p.inspect())[8];await shellInput(p,'KTOOL32.EXE cat\r');await until(s=>raw(s)[1]===2,'interactive inherited stdin');await shellInput(p,'abc\r');await h.key('CTRL+D');s=await until(s=>raw(s)[8]>completed&&raw(s)[1]===1,'Ctrl+D closes inherited stdin');assert.equal(raw(s)[7],0);assert.equal(raw(s)[4],5);
+ const completed=raw(s)[8];await shellInput(p,'KTOOL32.EXE cat\r');await until(s=>raw(s)[1]===2,'interactive inherited stdin');await shellInput(p,'abc\r');await h.key('CTRL+D');s=await until(s=>raw(s)[8]>completed&&raw(s)[1]===1,'Ctrl+D closes inherited stdin');assert.equal(raw(s)[7],0);assert.equal(raw(s)[4],5);
  const before=raw(s)[8];await shellInput(p,'KTOOL32.EXE wait\r');await until(s=>raw(s)[1]===2&&active(s).some(t=>t.parent&&t.state===2),'foreground child running');await h.key('CTRL+C');s=await until(s=>raw(s)[8]>before&&raw(s)[1]===1&&active(s).length===1,'Ctrl+C returns shell prompt and reaps child');assert.equal(raw(s)[7]|0,-130);reclaimed(s);
  const generation=s.expanded.slots[0].generation;await shellInput(p,'KTOOL32.EXE wait\r');await until(s=>active(s).some(t=>t.parent&&t.state===2),'child before shell End');await p.end(0);s=await until(s=>!active(s).length&&s.expanded.slots.every(x=>!x.state),'shell End cascades cancellation');assert.equal(s.expanded.slots[0].generation,generation);exported=await h.disk('hdd');await p.cleanup(vector);p.pass('Interactive stdin and EOF flow through inherited capabilities; Ctrl+C reaps the foreground and returns the prompt; End reclaims the entire shell tree');
  vector=await h.bootHdd(exported,true,32);await shell(p);await command(p,'KTOOL32.EXE cat <COPY.BIN >COLD.BIN');disk=assertHddProtected(exported,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/COLD.BIN'),input);await p.cleanup(vector);p.pass('Exported HDD cold boot reloads exact redirected binary bytes');

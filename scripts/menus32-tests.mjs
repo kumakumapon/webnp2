@@ -121,16 +121,15 @@ export async function menuTests(p,video){
 
  await endByTap(1); // The 16 MiB profile needs its second slot for a shell child.
  await welcome(130,302);
- await until(s=>s.gui.app.active===2&&samples(s)[0]===0x3248534b,'mobile shell launcher');
+ frame=(await until(s=>s.gui.app.active===2&&samples(s)[0]===0x3248534b,'mobile shell launcher')).bitmaps[0].window;
  await shellInput(p,'KTOOL32.EXE cat\r');
- await until(s=>samples(s)[1]===2,'foreground cat waits for input');
- frame=(await p.inspect()).bitmaps[0].window;
+ await p.untilProcess(s=>samples(s)[1]===2,'foreground cat waits for input');
  await tap(frame.x+300,frame.y+frame.h-16);
- await until(s=>samples(s)[8]===1&&samples(s)[1]===1&&samples(s)[7]===0,'visible EOF closes stdin');
+ await p.untilProcess(s=>samples(s)[8]===1&&samples(s)[1]===1&&samples(s)[7]===0,'visible EOF closes stdin');
  await shellInput(p,'KTOOL32.EXE wait\r');
- await until(s=>samples(s)[1]===2&&s.process?.tasks.some(t=>t.parent&&t.state===2),'foreground wait');
+ await p.untilProcess(s=>samples(s)[1]===2&&s.process.tasks.some(t=>t.parent&&t.state===2),'foreground wait');
  await tap(frame.x+236,frame.y+frame.h-16);
- await until(s=>samples(s)[8]===2&&samples(s)[7]===0xffffff7e,'visible Cancel reaps foreground child');
+ await p.untilProcess(s=>samples(s)[8]===2&&samples(s)[7]===0xffffff7e,'visible Cancel reaps foreground child');
  await endByTap(0);
  p.pass('Single-finger EOF and Cancel reach the active protected shell through its terminal');
  const touch=await h.page().evaluate(()=>window.menuTouchProof);assert(touch.starts>40&&touch.ends>40);assert.equal(touch.right,0);assertOnlyWindowLayoutChanged(p.original,await h.disk('hdd'));
