@@ -15,8 +15,9 @@ generates the native FD/HDD distribution and the HDD proof once per run, then
 builds production assets. The immutable `webnp2-build` artifact supplies every
 browser job. No media or production rebuild occurs in the browser jobs.
 
-[Suite definitions](../scripts/ci/suites.json) define 126 cases, including
-16 MiB compact expansion on PEGC and Cirrus. The planner expands
+[Suite definitions](../scripts/ci/suites.json) define 128 cases, including
+the desktop memory budget and native window movement and input timings on
+PEGC and Cirrus. The planner expands
 them without shell evaluation. The process owner refuses to run outside Actions,
 bounds HTTP readiness and kills its preview/verifier process groups on exit.
 Artifacts include real guest diagnostics and use overwrite for failed-job reruns.

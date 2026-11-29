@@ -20,14 +20,16 @@ export async function inspectVideo(page){
   const rootAt=base+physical;
   if(rootAt<0||rootAt+236>heap.length||!Array.from({length:64},(_,i)=>heap[rootAt+i]===r.charCodeAt(880+i)).every(Boolean))return null;
   const u=o=>(heap[rootAt+o]|heap[rootAt+o+1]<<8|heap[rootAt+o+2]<<16|heap[rootAt+o+3]<<24)>>>0;
-  if(u(212)!==0x3156474b||u(220)!==153600)return null;
+  const dynamic=u(212)===0x3256474b;
+  if(![0x3156474b,0x3256474b].includes(u(212))||u(220)!==153600)return null;
   const gens=app(u(224),16),revs=app(u(228),16),valid=app(u(232),16);if(!gens||!revs||!valid)return null;
   const word=(b,o)=>b[o]|b[o+1]<<8,uint=(b,o)=>(word(b,o)|word(b,o+2)<<16)>>>0;
   const hash=b=>{let h=2166136261;for(const c of b)h=Math.imul(h^c,16777619)>>>0;return h;};
   const ram=read(0x10000,0x90000),helperAt=ram.indexOf('KV98VID1'),helper=helperAt<0?null:ram.slice(helperAt,helperAt+580);
   const slots=[0,1].map(id=>{
    if(!uint(valid,id*4)||w(m,152+id*2)!==0)return null;
-   const b=app(u(216)+id*153600,153600);if(!b)return null;
+   const pointer=dynamic?app(u(216)+id*4,4):null;
+   const b=app(dynamic?(pointer?uint(pointer,0):0):u(216)+id*153600,153600);if(!b)return null;
    const view=read(d(m,168+id*4),44),cr3=d(view,12),generation=uint(gens,id*4),revision=uint(revs,id*4),state=w(view,0),live=[1,2,3].includes(state);
    const pte=page=>d(read(cr3+4096+page*4,4),0),origin=(pte(0xa0)&0xfffff000)-0xa0000;
    const raw=(at,n)=>heap.subarray(base+origin+at,base+origin+at+n);
