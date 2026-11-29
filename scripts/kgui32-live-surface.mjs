@@ -69,20 +69,36 @@ export function sampleGuiSurface({ address, cookie, manager, capacity, id, previ
     return true;
   }
 
-  const metadata = new DataView(new ArrayBuffer(36));
-  let at = 0;
-  if (!visit(u(196) + id * 36, 36, chunk => {
-    new Uint8Array(metadata.buffer).set(chunk, at);
-    at += chunk.length;
-  })) return null;
+  function guestBytes(address, length) {
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+    return visit(address, length, chunk => {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }) ? new DataView(bytes.buffer) : null;
+  }
+
+  const metadata = guestBytes(u(196) + id * 36, 36);
+  if (!metadata) return null;
   const m = offset => metadata.getUint32(offset, true);
+  // The receiver's revision advances with each chunk. The front changes only
+  // when the new surface is complete.
   if (!m(32) || m(0) !== previous.generation || m(4) !== previous.token ||
       m(8) !== previous.handle || m(12) * m(16) * 2 !== previous.bytes ||
-      m(24) !== previous.revision || m(28) !== previous.front) return null;
+      m(24) < previous.revision || m(28) !== previous.front) return null;
   const stride = u(204);
-  if (![196608, 393216].includes(stride) || previous.bytes > stride / 2) return null;
+  const banks = u(200) + id * stride;
+  let pixels;
+  if (u(236) === 3) {
+    if (stride !== 8) return null;
+    pixels = guestBytes(banks + m(28) * 4, 4)?.getUint32(0, true);
+  } else {
+    if (![196608, 393216].includes(stride) || previous.bytes > stride / 2) return null;
+    pixels = banks + m(28) * (stride / 2);
+  }
+  if (!pixels) return null;
   let hash = 2166136261;
-  if (!visit(u(200) + id * stride + m(28) * (stride / 2), previous.bytes, chunk => {
+  if (!visit(pixels, previous.bytes, chunk => {
     for (const byte of chunk) hash = Math.imul(hash ^ byte, 16777619) >>> 0;
   })) return null;
   return {window: windowRect, uploaded, hash, generation: m(0), token: m(4)};
