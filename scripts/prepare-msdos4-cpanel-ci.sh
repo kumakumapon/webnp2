@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_commit=caa6071a98b5dc363332c33bf41f812467e4e9c7
+source_commit=87f8a72f5bdb4c7b9d9f02f0b724da378a0a2306
 source_dir="$(mktemp -d)"
 trap 'rm -rf "$source_dir"' EXIT
 

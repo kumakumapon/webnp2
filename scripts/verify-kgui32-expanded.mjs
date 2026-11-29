@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {toolsHarness,sha} from './kgui32-tools-harness.mjs';
 import {inspectExpanded} from './kgui32-expanded-inspect.mjs';
 const [base='http://127.0.0.1:4173/',output='test-results/expanded',video='pegc',suite='runtime']=process.argv.slice(2);
-assert(['runtime','lifecycle'].includes(suite));
+assert(['runtime','lifecycle','compact'].includes(suite));
 const h=await toolsHarness(base,output,video),m=h.manifest;assert.equal(m.runtime_profiles.expanded.application_slots,4);
 let last;const results=[];
 async function until(f,label){console.log('CHECK',label);for(let end=Date.now()+120000;Date.now()<end;){const s=await inspectExpanded(h.page());if(s){last=s;if(f(s))return s;}await h.page().waitForTimeout(100);}throw Error(label+'; see expanded-failure.json');}
@@ -24,11 +24,11 @@ async function finish(vector,before,floppy=false){
  assert.equal(sha(await h.disk(floppy?'fd1':'hdd')),sha(before));
  await h.exit(vector);const s=await until(s=>s.capacity===2&&s.gui.completed===1,'release expansion');assert.equal(s.gui.stackGuard,1);assert.equal(s.gui.owned,0);await h.unchangedFd();await h.closeContext();
 }
-function separate(s){
- assert.equal(s.capacity,4);assert.equal(s.profile,32);assert.equal(s.gui.cpu.frame.cs,59);
+function separate(s,profile=32){
+ assert.equal(s.capacity,4);assert.equal(s.profile,profile);assert.equal(s.gui.cpu.frame.cs,59);
  assert.equal(new Set(s.slots.map(v=>v.pd)).size,4);assert.equal(new Set(s.slots.map(v=>v.physical)).size,4);
  assert.equal(new Set(s.slots.map(v=>v.generation)).size,4);
- for(const v of s.slots){assert.notEqual(v.pd,s.gui.cpu.pd);assert(v.physical>=0x100000&&v.physical<0x2000000);assert.equal(v.generation,v.usage.generation);assert(v.usage.runs>0&&v.usage.ticks>0);}
+ for(const v of s.slots){assert.notEqual(v.pd,s.gui.cpu.pd);assert(v.physical>=0x100000&&v.physical<profile*0x100000);assert.equal(v.generation,v.usage.generation);assert(v.usage.runs>0&&v.usage.ticks>0);}
 }
 async function progress(before,ids){return until(s=>ids.every(id=>s.slots[id].generation===before.slots[id].generation&&s.slots[id].counter!==before.slots[id].counter&&s.slots[id].usage.runs>before.slots[id].usage.runs),'peer progress '+ids);}
 async function runtime(){
@@ -51,12 +51,15 @@ async function runtime(){
  s=await until(s=>s.slots.map(v=>v.kind).join('')==='0101'&&s.slots.every(v=>v.state===1&&v.counter>0),'mixed four slots');separate(s);await progress(s,[0,1,2,3]);pass('Four mixed V86/PM32 slots remain isolated and runnable after cross-mode replacement');
  await finish(vector,original);pass('GUI exit restores conventional memory, XMS, vectors, stack guards and the original two-slot manager; whole HDD is unchanged');
 }
+async function openGraphicalClients(){
+ const commands=['KGCALC.EXE','KGCLOCK.EXE','KGFILES.EXE','KGEDIT.EXE'];
+ for(let id=0;id<4;id++){let s=await until(s=>s.gui.app?.frames,'ready');await h.click(s.gui.width-360+id*56+24,15);await until(s=>s.slots[id].state===2,'shell slot '+id);await stop(id);await run(id,commands[id]);await until(s=>s.bridge?.clients[id]?.token&&s.slots[id].pm?.samples?.[2]>0,'graphical slot '+id);}
+ return until(s=>s.bridge.clients.length===4&&s.bridge.clients.every((c,i)=>c.token&&c.generation===s.slots[i].generation&&c.revision>1),'four independent graphical clients');
+}
 async function lifecycle(){
  const original=await readFile(new URL('../public/kgui32/'+m.standalone_hdd.image,import.meta.url));
  let vector=await h.bootHdd(undefined,true,32);await until(s=>s.capacity===4,'expanded desktop');
- const commands=['KGCALC.EXE','KGCLOCK.EXE','KGFILES.EXE','KGEDIT.EXE'];
- for(let id=0;id<4;id++){let s=await until(s=>s.gui.app?.frames,'ready');await h.click(s.gui.width-360+id*56+24,15);await until(s=>s.slots[id].state===2,'shell slot '+id);await stop(id);await run(id,commands[id]);await until(s=>s.bridge?.clients[id]?.token&&s.slots[id].pm?.samples?.[2]>0,'graphical slot '+id);}
- let s=await until(s=>s.bridge.clients.length===4&&s.bridge.clients.every((c,i)=>c.token&&c.generation===s.slots[i].generation&&c.revision>1),'four independent graphical clients');
+ let s=await openGraphicalClients();
  separate(s);assert.equal(new Set(s.bridge.clients.map(c=>c.token)).size,4);await h.shot('four-graphical-clients.png');
  const old=s.slots[3].generation;await focus(3);await h.key('a');await h.key('BS');await stop(3);await run(3,'KGCLOCK.EXE');s=await until(s=>s.slots[3].generation!==old&&s.bridge.clients[3].token&&s.bridge.clients[3].generation===s.slots[3].generation,'fourth slot graphical recycle');
  assert(s.bridge.clients.slice(0,3).every((c,i)=>c.generation===s.slots[i].generation));pass('Four real GUI clients own separate queues/tokens and recycle the fourth slot without changing peers');
@@ -66,8 +69,41 @@ async function lifecycle(){
  vector=await h.bootHdd(undefined,true,24);s=await until(s=>s.gui.app?.frames&&s.capacity===2,'24 MiB two-slot fallback');await h.key('F2');await h.key('T');await until(s=>s.slots.length===2&&s.slots.every(v=>v.state===1&&v.counter>0),'fallback workers');await h.exit(vector);await h.closeContext();pass('24 MiB rejects expansion, retains both working slots and restores memory exactly');
  vector=await h.boot(null,h.legacy,32);s=await until(s=>s.capacity===4,'complete FD four-slot boot');await h.key('F2');await h.key('T');await until(s=>s.slots.every(v=>v.state===1&&v.counter>0),'FD four workers');await finish(vector,h.legacy,true);pass('The complete standalone FD also supports four slots without any HDD');
 }
+async function compact(){
+ const original=await readFile(new URL('../public/kgui32/'+m.standalone_hdd.image,import.meta.url));
+ const vector=await h.bootHdd(original);
+ const defaultSession=await until(s=>s.capacity===2&&s.profile===16&&s.gui.ready,'default 16 MiB desktop');
+ await h.exit(vector);
+ await h.page().waitForFunction(()=>window.np2debug.np2.getScreenText().text.includes('KGUI32 DONE'));
+ await h.page().evaluate(cookie=>{
+  window.kgui32ExcludedCookie=cookie;
+  delete window.kgui32Address;
+ },defaultSession.gui.cookie);
+ await h.type('KGUILDR KGUI32.EXE /4\r');
+ await until(s=>s.gui.cookie!==defaultSession.gui.cookie&&s.gui.app?.frames&&s.bridge?.ready&&s.capacity===4,'explicit four-slot 16 MiB desktop');
+ const s=await openGraphicalClients();
+ separate(s,16);
+ assert.equal(new Set(s.bridge.clients.map(c=>c.token)).size,4);
+ for(const {usage,pm,physical} of s.slots){
+  assert(pm.handle&&pm.locked);
+  assert(usage.memory>0&&usage.memory<4100);
+  assert(physical+usage.memory*1024<=0x1000000);
+ }
+ const kib=s.slots.map(v=>v.usage.memory);
+ pass('Four simultaneous 16 MiB GUI clients use '+kib.join(' / ')+' KiB of XMS');
+ await stop(3);
+ await run(3,'COUNT32.EXE 4');
+ const legacy=await until(s=>s.slots[3].counter>0&&s.slots[3].pm?.handle,'legacy owner in the compact profile');
+ assert.equal(legacy.slots[3].usage.memory,4100);
+ for(let i=0;i<3;i++){
+  assert.equal(legacy.slots[i].generation,s.slots[i].generation);
+  assert.equal(legacy.bridge.clients[i].token,s.bridge.clients[i].token);
+ }
+ await finish(vector,original);
+ pass('Legacy allocation still works alongside budgeted clients; exit reclaims both memory pools and restores the two-slot manager');
+}
 try{
- if(suite==='runtime')await runtime();else await lifecycle();
+ if(suite==='runtime')await runtime();else if(suite==='lifecycle')await lifecycle();else await compact();
  await writeFile(join(output,'expanded-verification.json'),JSON.stringify({video,suite,source:m.source_commit,results},null,2)+'\n');
 }catch(e){
  const raw=await h.page().evaluate(()=>{
