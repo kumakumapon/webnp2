@@ -67,6 +67,13 @@ export async function practicalHarness(base,output,video,options={}){
  }
  const untilSlot=(f,label,timeout=120000)=>poll(()=>observeControl(),f,label,timeout);
  const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl(true),f,label,timeout);
+ async function observeProcess(){
+  const expanded=await inspectExpanded(h.page(),{compact:true});
+  if(!expanded)return null;
+  const process=await inspectProcess(h.page());
+  return process?{expanded,process}:null;
+ }
+ const untilProcess=(f,label,timeout=120000)=>poll(observeProcess,f,label,timeout);
  const samples=(s,id=0)=>s.expanded.slots[id].pm?.samples??[];
  const focus=h.focusTaskbar;
  async function launch(kind,id=0){
@@ -104,5 +111,5 @@ export async function practicalHarness(base,output,video,options={}){
    return {frame,instructions:read(frame.eip,64),stack:read(frame.esp,Math.min(512,0xc00000-frame.esp))};
   },{pd:last.gui.cpu.pd,frame:last.gui.cpu.frame}).catch(error=>({error:String(error)}));
   await writeFile(join(output,'practical-failure.json'),JSON.stringify({error:String(e),last,results},null,2)+'\n');await h.fail(e);}
- return {h,original,inspect:()=>until(()=>true,'coherent snapshot'),until,untilIo,samples,focus,launch,end,run,control,appKey,appType,cleanup,pass,finish,fail,last:()=>last};
+ return {h,original,inspect:()=>until(()=>true,'coherent snapshot'),until,untilIo,untilProcess,samples,focus,launch,end,run,control,appKey,appType,cleanup,pass,finish,fail,last:()=>last};
 }
