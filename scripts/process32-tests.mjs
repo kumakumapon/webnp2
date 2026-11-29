@@ -2,13 +2,29 @@ import assert from 'node:assert/strict';
 import {inspectHdd,withHddFile,assertHddProtected,fullHdd} from './kgui32-hdd-fat.mjs';
 import {fnv,sha} from './practical32-harness.mjs';
 import {inspectHeadless,inspectProcess} from './process32-inspect.mjs';
-const proc=s=>s.process,active=s=>proc(s)?.tasks.filter(t=>t.token)??[],raw=(s,id=0)=>s.appRaw[id]??s.expanded.slots[id].pm?.samples??[];
+const proc=s=>s.process,active=s=>proc(s)?.tasks.filter(t=>t.token)??[],raw=(s,id=0)=>s.appRaw?.[id]??s.expanded.slots[id].pm?.samples??[];
 function reclaimed(s){assert.equal(proc(s).stackOk,1);assert(active(s).every(t=>!t.fds.some(f=>f.token)&&!t.messages));assert(proc(s).pipes.every(p=>!p.used&&!p.count));}
 async function prime(p){await p.launch('editor');await p.end(0);}
 export async function processTests(p,video,suite){
  const {h,until,samples}=p,capacity=suite==='process4'?4:2,vector=await h.bootHdd(undefined,true,capacity===4?32:16);await prime(p);await p.run(0,'PROCTEST.EXE '+capacity);
  let peerProof=null;
- let s=await until(s=>{const a=raw(s);assert(!a[15],'PROCTEST failure line '+a[15]);assert.notEqual(s.expanded.slots[0].state,4);if(capacity===4&&a[1]===3&&a[10]){const peer=active(s).find(t=>t.token===a[10]&&t.state===2);if(peer){const slot=s.expanded.slots[peer.slot];if(peerProof?.token===peer.token&&slot.usage.runs>peerProof.runs&&raw(s,peer.slot)[2]>peerProof.counter)peerProof.progress=true;else if(!peerProof)peerProof={token:peer.token,slot:peer.slot,runs:slot.usage.runs,counter:raw(s,peer.slot)[2]};}}return a[0]===0x3250434b&&a[1]===6;},'real lifecycle/IPC/70001-byte binary pipe/backpressure/EOF/cancel/fault/capacity '+capacity,600000);
+ // Observe the CPU-published counter and process owners during the transfer.
+ // Bitmap contents and the I/O broker's unrelated busy flag are unnecessary.
+ let s=await p.untilProcess(s=>{
+  const a=raw(s);
+  assert(!a[15],'PROCTEST failure line '+a[15]);
+  assert.notEqual(s.expanded.slots[0].state,4);
+  if(capacity===4&&a[1]===3&&a[10]){
+   const peer=active(s).find(t=>t.token===a[10]&&t.parent===a[2]&&t.state===2);
+   const slot=peer&&s.expanded.slots[peer.slot];
+   const counter=peer&&raw(s,peer.slot)[2];
+   if(slot&&slot.generation===peer.generation&&Number.isInteger(counter)){
+    if(!peerProof)peerProof={token:peer.token,slot:peer.slot,generation:peer.generation,runs:slot.usage.runs,counter};
+    else if(peerProof.token===peer.token&&peerProof.generation===peer.generation&&slot.usage.runs>peerProof.runs&&counter>peerProof.counter)peerProof.progress=true;
+   }
+  }
+  return a[0]===0x3250434b&&a[1]===6;
+ },'real lifecycle/IPC/70001-byte binary pipe/backpressure/EOF/cancel/fault/capacity '+capacity,600000);
  const a=raw(s),owner=active(s).find(t=>t.token===a[2]);assert(owner);assert.equal(owner.slot,0);assert.equal(owner.generation,s.expanded.slots[0].generation);assert.equal(owner.physical,s.expanded.slots[0].physical);assert.equal(a[3],owner.generation);assert.equal(a[4],0);assert.equal(a[6],70001);assert.equal(a[7],fnv(Buffer.from(Array.from({length:70001},(_,i)=>(i*13+7)&255))));assert.equal(a[9],6);assert.equal(s.expanded.slots[0].pm.features,783);assert.equal(s.expanded.slots[0].pm.frame.cs,59);assert.equal(active(s).length,1);if(capacity===4)assert(peerProof?.progress,'count peer progresses while binary pipe blocks');reclaimed(s);
  p.pass('Real CPL3 '+capacity+'-slot process lifecycle, parent-owned 64-byte IPC, 70001 binary bytes, EOF/backpressure, exit37, isolated #PF142, cancellation130, six pointer/permission checks and exhaustion recovery',{stats:a,owner,peerProof,launches:proc(s).launches});
  const old={token:owner.token,generation:owner.generation,physical:owner.physical};await p.end(0);await until(s=>proc(s)&&active(s).length===0,'root End reclaims process identity');
@@ -45,7 +61,17 @@ export async function processTests(p,video,suite){
  if(capacity===2){const source=Buffer.from(inspectHdd(p.original).files.get('APPS/PROCTEST.EXE'));source.writeUInt32LE(271,92);const fixture=withHddFile(p.original,'NOPROC.EXE',source),v=await h.bootHdd(fixture);await prime(p);await p.run(0,'A:\\WORK\\NOPROC.EXE noapi');s=await until(s=>raw(s)[0]===0x3250434b&&raw(s)[1]===30,'real process capability refusal');assert.equal(s.expanded.slots[0].pm.frame.cs,59);assert.equal(active(s).length,0);assert.equal(sha(await h.disk('hdd')),sha(fixture));await p.cleanup(v);p.pass('A preboot capability-disabled executable receives ENOSYS from actual CPL3 without registering a process');
  const f=await h.boot(null,h.legacy);await prime(p);await p.run(0,'PROCTEST.EXE 2');s=await until(s=>{assert(!raw(s)[15]);return raw(s)[1]===6;},'complete FD same process/pipe diagnostics',600000);assert.equal(raw(s)[6],70001);assert.equal(sha(await h.disk('fd1')),sha(h.legacy));await p.cleanup(f);p.pass('Complete FD fallback runs the same process and binary-pipe diagnostics without media changes');}
 }
-export async function shellInput(p,text){const {h,until}=p;for(const c of text){await p.focus(0);const n=raw(await p.inspect())[9];if(c==='\r')await h.key('ENTER');else await h.type(c);await until(s=>raw(s)[9]>n&&raw(s)[11]===(c==='\r'?13:c.charCodeAt(0)),'shell acknowledges key '+c.charCodeAt(0));}}
+export async function shellInput(p,text){
+ const {h,until}=p;
+ let acknowledged;
+ for(const c of text){
+  await p.focus(0);
+  const events=raw(await p.inspect())[9],key=c.charCodeAt(0);
+  if(c==='\r')await h.key('ENTER');else await h.type(c);
+  acknowledged=await until(s=>raw(s)[9]>events&&raw(s)[11]===key,'shell acknowledges key '+key);
+ }
+ return acknowledged;
+}
 async function command(p,line,expected=0){const before=raw(await p.inspect())[8];await shellInput(p,line+'\r');const s=await p.until(s=>proc(s)&&raw(s)[8]>before&&raw(s)[1]===1,'foreground completes '+line,600000);assert.equal(raw(s)[7]|0,expected);assert.equal(active(s).length,1);reclaimed(s);return s;}
 async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.until(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
 export async function shellTests(p){
@@ -69,7 +95,10 @@ export async function shellTests(p){
  reclaimed(s);
  p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostic output and one owned background job');
  for(const [line,error] of [['KTOOL32.EXE exit 7 | KTOOL32.EXE cat | KTOOL32.EXE wc >OUT.TXT',-7],['ARGS32.EXE >OUT.TXT',-38],['KTOOL32.EXE echo changed >LOCK.TXT',-13]]){const before=await h.disk('hdd');await command(p,line,error);const after=assertHddProtected(before,await h.disk('hdd'));assert.deepEqual(after.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(after.files.get('WORK/LOCK.TXT'),original);assert(![...after.files.keys()].some(n=>/\.(TMP|BAK)$/.test(n)));}
- const staleCommand=raw(await p.inspect())[8];await shellInput(p,'KTOOL32.EXE cat >STALE.TXT\r');await until(s=>raw(s)[1]===2&&active(s).some(t=>t.parent&&t.state===2),'redirect captures original revision');
+ const staleCommand=raw(await p.inspect())[8];
+ const submitted=await shellInput(p,'KTOOL32.EXE cat >STALE.TXT\r');
+ const capturesRevision=s=>raw(s)[1]===2&&active(s).some(t=>t.parent&&t.state===2);
+ if(!capturesRevision(submitted))await until(capturesRevision,'redirect captures original revision');
  await p.launch('editor',2);await p.end(2);await p.run(2,'KGEDIT.EXE work STALE.TXT');await until(s=>p.samples(s,2)[0]===0x3345474b&&p.samples(s,2)[4]===original.toString().replaceAll('\r','').length,'peer editor opens captured destination');await p.appKey(2,'Z');await p.appKey(2,'CTRL+S');await until(s=>p.samples(s,2)[8]===0&&!p.samples(s,2)[12],'peer publishes newer revision');await p.end(2);const newer=Buffer.from(inspectHdd(await h.disk('hdd')).files.get('WORK/STALE.TXT'));assert.notDeepEqual(newer,original);
  await p.focus(0);await h.key('CTRL+D');s=await until(s=>raw(s)[8]>staleCommand&&raw(s)[1]===1,'stale redirection refuses commit',600000);assert.equal(raw(s)[7]|0,-116);assert.deepEqual(assertHddProtected(fixture,await h.disk('hdd')).files.get('WORK/STALE.TXT'),newer);reclaimed(s);p.pass('A peer edits the captured destination while cat waits; stale shell commit retains the newer original and closes all stream/file handles');
  p.pass('F2 launches actual CPL3 shell; quoted single pipeline redirects exact output and 70001 binary input bytes; nonzero child, incompatible legacy writer and read-only destination preserve originals and leave no TMP/BAK');

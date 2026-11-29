@@ -15,9 +15,9 @@ generates the native FD/HDD distribution and the HDD proof once per run, then
 builds production assets. The immutable `webnp2-build` artifact supplies every
 browser job. No media or production rebuild occurs in the browser jobs.
 
-[Suite definitions](../scripts/ci/suites.json) define 128 cases, including
-the desktop memory budget and native window movement and input timings on
-PEGC and Cirrus. The planner expands
+[Suite definitions](../scripts/ci/suites.json) define 130 cases, including
+eight simultaneous GUI apps in 16 MiB, the desktop memory budget, window
+movement and input timings on PEGC and Cirrus. The planner expands
 them without shell evaluation. The process owner refuses to run outside Actions,
 bounds HTTP readiness and kills its preview/verifier process groups on exit.
 Artifacts include real guest diagnostics and use overwrite for failed-job reruns.
@@ -71,27 +71,11 @@ artifact, including the actual help page served by Pages.
 
 ## Guest CPU clock
 
-Every browser verifier and CI measurement boots the guest with the CPU clock
-multiplier from [e2e-clock.mjs](../scripts/e2e-clock.mjs), `clk=16` (previously
-a hard-coded `clk=8`). Verifiers wait on guest-produced records instead of fixed
-host delays, so a faster guest only shortens those waits. Measured locally on the
-same distribution, KGUI32 boot to the first desktop took 27.4 s at `clk=8`,
-20.0 s at 16 and 16.2 s at 32. Set `WEBNP2_E2E_CLK` (1–32) to reproduce a run
-at another multiplier, for example `WEBNP2_E2E_CLK=8` for the previous speed.
-
-`clk=32` was tried first. It made the longest verifier about 3.8 times faster,
-but two full runs failed three to five different cases each
-([MS-DOS #87](https://github.com/kumakumapon/MS-DOS/issues/87) and runs
-[46141686649](https://github.com/kumakumapon/webnp2/actions/runs/46141686649),
-[46146899850](https://github.com/kumakumapon/webnp2/actions/runs/46146899850)).
-Raise the default again only after those races are fixed.
-
-Three verifiers keep `WEBNP2_E2E_CLK=8` in `suites.json` because the faster
-guest exposed KGUI32 races reproduced in CI: the large-text DOS terminal repaint
-(`verify-kgui32-terminal`), the Files → Editor window registration
-(`verify-kgui32-japanese`) and the Images bitmap picker
-(`verify-kgui32-shell-files`). Remove each pin once the native fix in MS-DOS #87
-ships and the case passes at the default clock; `plan.test.mjs` lists them.
+The browser matrix uses the shared `clk=32` from
+[e2e-clock.mjs](../scripts/e2e-clock.mjs). Its regression suites cover the
+large-text DOS terminal repaint, Files → Editor window registration and the
+Images bitmap picker. These races were reported in [MS-DOS #87](https://github.com/kumakumapon/MS-DOS/issues/87).
+Set `WEBNP2_E2E_CLK` to a multiplier from 1 to 32 when reproducing a case locally.
 
 ## One verifier per long case
 

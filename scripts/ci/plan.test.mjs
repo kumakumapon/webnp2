@@ -5,9 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { listCases } from './plan.mjs';
 test('keeps every E2E verifier, with the three long groups split into one case each', () => {
   const cases = listCases();
-  assert.equal(cases.length, 128);
+  assert.equal(cases.length, 130);
   assert.deepEqual(cases.find(item => item.id === 'browser').directories, ['test-results/dos2']);
-  assert.equal(new Set(cases.map(item => item.id)).size, 128);
+  assert.equal(new Set(cases.map(item => item.id)).size, 130);
   for (const item of cases) {
     assert.ok(item.timeout > 0 && item.timeout <= 60);
     for (const { argv } of item.commands) {
@@ -30,6 +30,7 @@ test('keeps every E2E verifier, with the three long groups split into one case e
       ['shell-files', 'verify-kgui32-shell-files'], ['kdesk-clipboard', 'verify-kgui32-kdesk-clipboard'],
       ['recovery-interop', 'verify-kgui32-recovery-interop'], ['hdd-workspace', 'verify-kgui32-hdd-workspace'],
       ['kgui32-standard', 'verify-kgui32-standard'], ['workspace-shell', 'verify-kgui32-workspace-shell'],
+      ['dynamic', 'verify-kgui32-dynamic'],
     ]) {
       const item = cases.find(entry => entry.id === `${id}-${video}`);
       assert.deepEqual(item.commands.map(command => command.argv[0]), [`scripts/${script}.mjs`], id);
@@ -37,18 +38,15 @@ test('keeps every E2E verifier, with the three long groups split into one case e
     }
   }
 });
-test('keeps clk=8 only for the verifiers that exposed KGUI32 races (MS-DOS #87)', () => {
-  const pinned = listCases().flatMap(item => item.commands
-    .filter(command => command.env.WEBNP2_E2E_CLK !== undefined)
-    .map(command => [item.id, command.argv[0], command.env.WEBNP2_E2E_CLK]));
-  assert.ok(pinned.every(([, , clock]) => clock === '8'));
-  assert.deepEqual([...new Set(pinned.map(([, script]) => script))].sort(), [
-    'scripts/verify-kgui32-japanese.mjs',
-    'scripts/verify-kgui32-shell-files.mjs',
-    'scripts/verify-kgui32-terminal.mjs',
-  ]);
-  assert.equal(pinned.length, 2 + 4 + 4);
-  assert.deepEqual(pinned.filter(([id]) => id.startsWith('shell-files-')).length, 2);
+test('the browser matrix uses the shared clk=32 including MS-DOS #87 regressions', () => {
+  const pinned = listCases().flatMap(item => item.commands.filter(command => command.env.WEBNP2_E2E_CLK !== undefined));
+  assert.deepEqual(pinned, []);
+  const env = { ...process.env };
+  delete env.WEBNP2_E2E_CLK;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e',
+    'import { E2E_CLOCK } from "./scripts/e2e-clock.mjs"; console.log(E2E_CLOCK);'], { env, encoding: 'utf8', timeout: 3000 });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.trim(), '32');
 });
 test('E2E runner refuses to start a local preview outside Actions', () => {
   const result = spawnSync(process.execPath, ['scripts/ci/e2e.mjs', 'browser'], {encoding:'utf8', env:{...process.env,GITHUB_ACTIONS:''}, timeout:3000});

@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { assertHddProtected } from './kgui32-hdd-fat.mjs';
+import { inspectGUI } from './kgui32-inspect.mjs';
+import { inspectTerminal } from './kgui32-terminal-inspect.mjs';
+import { toolsHarness } from './kgui32-tools-harness.mjs';
+
+const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/dynamic', video = 'pegc'] = process.argv.slice(2);
+const h = await toolsHarness(base, output, video);
+const apps = [
+  ['calculator', 'KGCALC.EXE'], ['clock', 'KGCLOCK.EXE'], ['calendar', 'KGCAL.EXE'],
+  ['settings', 'KGSET.EXE'], ['dictionary', 'KGWORDS.EXE'], ['files', 'KGFILES.EXE'],
+  ['editor', 'KGEDIT.EXE'], ['images', 'KGIMAGE.EXE'],
+];
+
+// Follow the native process directory and the desktop's own CPL3 page table.
+// The backing is discovered from CPU-published samples by the shared harness.
+async function inspect() {
+  const gui = await inspectGUI(h.page(), { pageTables: false });
+  if (!gui?.ready || !gui.app?.frames) return null;
+  if (!await h.page().evaluate(() => Number.isInteger(window.kguiTerminalXmsBacking))) {
+    if (!(await inspectTerminal(h.page()))?.terminals) return null;
+  }
+  return h.page().evaluate(gui => {
+    const n = window.np2debug.np2;
+    const read = (address, bytes) => atob(n.readMemoryBase64(address, bytes).base64);
+    const word = (s, at) => s.charCodeAt(at) | s.charCodeAt(at + 1) << 8;
+    const dword = (s, at) => (word(s, at) | word(s, at + 2) << 16) >>> 0;
+    const manager = read(0x10000, 0x90000);
+    let directory;
+    for (let at = manager.indexOf('K32MUX03'); at !== -1; at = manager.indexOf('K32MUX03', at + 1)) {
+      const capacity = word(manager, at + 12);
+      if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 12) continue;
+      const legacy = dword(manager, at + 20);
+      if (read(legacy, 8) !== 'K32MUX02' || word(read(legacy + 22, 2), 0)) return null;
+      directory = { address: at + 0x10000, capacity, limit: word(manager, at + 14), entries: dword(manager, at + 16) };
+      break;
+    }
+    const backing = window.kguiTerminalXmsBacking;
+    if (!directory || !Number.isInteger(backing)) return null;
+    const table = read(gui.cpu.pd + 8192, 4096);
+    const heap = window.Module.HEAPU8;
+    function desktop(address, bytes) {
+      if (address < 0x800000 || address > 0xc00000 - bytes) return null;
+      const data = new Uint8Array(bytes);
+      for (let offset = 0; offset < bytes;) {
+        const virtual = address + offset;
+        const page = dword(table, ((virtual - 0x800000) >>> 12) * 4);
+        const inside = virtual & 4095;
+        const length = Math.min(bytes - offset, 4096 - inside);
+        const start = backing + (page & 0xfffff000) + inside;
+        if ((page & 5) !== 5 || start < 0 || start + length > heap.length) return null;
+        data.set(heap.subarray(start, start + length), offset);
+        offset += length;
+      }
+      return new DataView(data.buffer);
+    }
+    const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
+    const state = desktop(0x800000 + firstWritable * 4096, 276);
+    const get = (s, at) => s.getUint32(at, true);
+    if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
+    const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
+    if (stride !== 36 || count !== directory.capacity + 2) return null;
+    const windowRows = desktop(windows, count * stride);
+    if (!windowRows) return null;
+    const slots = [];
+    for (let i = 0; i < directory.capacity; i++) {
+      const entry = read(directory.entries + i * 8, 8);
+      const view = read(dword(entry, 0), 44), usage = read(dword(entry, 4), 60);
+      const pm = read(dword(entry, 0) + 2176, 1024);
+      const client = desktop(get(state, 208) + i * 3144, 40);
+      if (!client) return null;
+      const at = (i + 2) * stride;
+      slots.push({
+        index: i, state: word(view, 0), physical: dword(view, 16),
+        generation: dword(usage, 0), runs: dword(usage, 8), kib: word(usage, 20),
+        program: usage.slice(44, 60).split('\0')[0],
+        handle: word(pm, 40), locked: word(pm, 42), cs: dword(pm, 380), error: dword(pm, 16),
+        window: { open: get(windowRows, at + 16), hidden: get(windowRows, at + 20),
+          id: get(windowRows, at + 24), owner: get(windowRows, at + 28), generation: get(windowRows, at + 32) },
+        client: { generation: get(client, 16), token: get(client, 20), revision: get(client, 24) },
+      });
+    }
+    return { gui, count, directory, windows, slots, result: state.getInt32(272, true) };
+  }, gui);
+}
+
+let last;
+async function until(predicate, label) {
+  console.log('CHECK', label);
+  for (const deadline = Date.now() + 120_000; Date.now() < deadline;) {
+    const state = await inspect();
+    if (state) {
+      last = state;
+      if (predicate(state)) return state;
+    }
+    await h.page().waitForTimeout(120);
+  }
+  throw Error(label + ' timed out');
+}
+
+async function launch(query) {
+  await h.key('CTRL+K');
+  await h.type(query);
+  await h.key('ENTER');
+}
+
+const registered = slot => [1, 2].includes(slot?.state) && slot.window.open && slot.window.owner === slot.index + 1 &&
+  slot.window.generation === slot.generation && slot.client.generation === slot.generation &&
+  slot.client.token && slot.client.revision > 1;
+
+try {
+  const profile = h.manifest.standalone_hdd;
+  const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
+  const vector = await h.bootHdd(original);
+  const first = await h.exit(vector);
+  await h.page().waitForFunction(() => window.np2debug.np2.getScreenText().text.includes('KGUI32 DONE'));
+  await h.page().evaluate(cookie => {
+    window.kgui32ExcludedCookie = cookie;
+    delete window.kgui32Address;
+  }, first.gui.cookie);
+  await h.type('KGUILDR KGUI32.EXE /N\r');
+  await h.until(s => s.gui.ready && s.gui.app?.frames && s.bridge.ready, '16 MiB dynamic desktop');
+  const empty = await until(s => s.directory.capacity === 2, 'Two slots at startup');
+  assert.equal(empty.directory.limit, 12);
+
+  for (const [i, [query, program]] of apps.entries()) {
+    await launch(query);
+    await until(s => registered(s.slots[i]) && s.slots[i].program === program, program);
+  }
+  const eight = await until(s => s.count === 10 && s.slots.every(registered), 'Eight live process and window entries');
+  assert.notEqual(eight.windows, empty.windows);
+  for (const values of [eight.slots.map(s => s.physical), eight.slots.map(s => s.window.id), eight.slots.map(s => s.client.token)]) {
+    assert.equal(new Set(values).size, 8);
+  }
+  for (const s of eight.slots) {
+    assert.equal(s.cs, 59);
+    assert.equal(s.error, 0);
+    assert(s.handle && s.locked && s.kib > 0);
+    assert(s.physical >= 0x100000 && s.physical + s.kib * 1024 <= 0x1000000);
+  }
+  await until(s => eight.slots.every((old, i) => s.slots[i].generation === old.generation && s.slots[i].runs > old.runs), 'All eight continue to run');
+  await h.shot('eight-gui-apps.png');
+  h.pass('Eight distinct graphical applications progress concurrently at 16 MiB with private XMS and generation-owned windows');
+
+  const step = Math.floor((eight.gui.width - 300) / 8);
+  await h.click(306 + 7 * step, eight.gui.height - 16);
+  await h.guiUntil(app => app.active === 9, 'Focus eighth window');
+  await h.chord('GRPH', 'TAB');
+  await h.guiUntil(app => app.active !== 9, 'Alt+Tab from eighth window');
+  await h.click(306 + 7 * step, eight.gui.height - 16);
+  await h.guiUntil(app => app.active === 9, 'Refocus eighth window');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[7].state === 0 && !s.slots[7].window.open && !s.slots[7].handle, 'Close and release eighth owner');
+  await launch('images');
+  const recycled = await until(s => registered(s.slots[7]) && s.slots[7].program === 'KGIMAGE.EXE' &&
+    s.slots[7].generation !== eight.slots[7].generation, 'Register a replacement owner');
+  assert.notEqual(recycled.slots[7].window.id, eight.slots[7].window.id);
+  assert.notEqual(recycled.slots[7].client.token, eight.slots[7].client.token);
+
+  let pressure = recycled;
+  for (let i = 8; i < empty.directory.limit; i++) {
+    await launch('files');
+    pressure = await until(s => s.result === -8 || (registered(s.slots[i]) && s.slots[i].program === 'KGFILES.EXE'),
+      'Launch or refuse another Files process');
+    if (pressure.result === -8) break;
+  }
+  assert.equal(pressure.result, -8, 'XMS pressure refuses the next process before reaching the slot limit');
+  assert(pressure.directory.capacity < empty.directory.limit);
+  const refused = pressure.slots.at(-1);
+  assert.equal(refused.state, 0);
+  assert.equal(refused.handle, 0);
+  assert.equal(refused.window.open, 0);
+  for (const [i, slot] of recycled.slots.entries()) {
+    assert.equal(pressure.slots[i].generation, slot.generation);
+    assert.equal(pressure.slots[i].window.id, slot.window.id);
+    assert.equal(pressure.slots[i].client.token, slot.client.token);
+  }
+  h.pass('Window IDs change on reuse, existing owners survive an XMS refusal and no window or handle leaks from the failed launch');
+
+  await h.exit(vector);
+  const released = Buffer.from(await h.page().evaluate(address =>
+    window.np2debug.np2.readMemoryBase64(address + 12, 8).base64, empty.directory.address), 'base64');
+  assert.equal(released.readUInt16LE(0), 0);
+  assert.equal(released.readUInt32LE(4), 0);
+  await h.unchangedFd();
+  assertHddProtected(original, await h.disk('hdd'));
+  await writeFile(join(output, 'dynamic-resources.json'), JSON.stringify({ eight, recycled, pressure }, null, 2) + '\n');
+  h.pass('Exit restores DOS conventional memory, XMS, driver vectors and protected HDD contents');
+  await h.finish();
+} catch (error) {
+  await writeFile(join(output, 'dynamic-failure.json'), JSON.stringify(last, null, 2) + '\n');
+  await h.fail(error);
+  throw error;
+} finally {
+  await h.close();
+}
