@@ -224,7 +224,7 @@
     ]
   },
   "expanded": {
-    "matrix": {"video": ["pegc", "cirrus"], "suite": ["runtime", "lifecycle"]},
+    "matrix": {"video": ["pegc", "cirrus"], "suite": ["runtime", "lifecycle", "compact"]},
     "timeout": 45,
     "base": "/webnp2/",
     "commands": [
