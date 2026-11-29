@@ -34,7 +34,7 @@ async function inspect() {
       if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 12) continue;
       const legacy = dword(manager, at + 20);
       if (read(legacy, 8) !== 'K32MUX02' || word(read(legacy + 22, 2), 0)) return null;
-      directory = { capacity, limit: word(manager, at + 14), entries: dword(manager, at + 16) };
+      directory = { address: at + 0x10000, capacity, limit: word(manager, at + 14), entries: dword(manager, at + 16) };
       break;
     }
     const backing = window.kguiTerminalXmsBacking;
@@ -180,6 +180,10 @@ try {
   h.pass('Window IDs change on reuse, existing owners survive an XMS refusal and no window or handle leaks from the failed launch');
 
   await h.exit(vector);
+  const released = Buffer.from(await h.page().evaluate(address =>
+    window.np2debug.np2.readMemoryBase64(address + 12, 8).base64, empty.directory.address), 'base64');
+  assert.equal(released.readUInt16LE(0), 0);
+  assert.equal(released.readUInt32LE(4), 0);
   await h.unchangedFd();
   assertHddProtected(original, await h.disk('hdd'));
   await writeFile(join(output, 'dynamic-resources.json'), JSON.stringify({ eight, recycled, pressure }, null, 2) + '\n');
