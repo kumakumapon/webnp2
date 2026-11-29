@@ -68,7 +68,7 @@ export async function practicalHarness(base,output,video,options={}){
  const untilSlot=(f,label,timeout=120000)=>poll(()=>observeControl(),f,label,timeout);
  const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl(true),f,label,timeout);
  async function observeProcess(){
-  const expanded=await inspectExpanded(h.page(),{compact:true});
+  const expanded=await inspectExpanded(h.page(),{compact:true,screens:true});
   if(!expanded)return null;
   const process=await inspectProcess(h.page());
   return process?{expanded,process}:null;
