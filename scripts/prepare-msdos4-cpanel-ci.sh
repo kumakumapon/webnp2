@@ -20,8 +20,10 @@ if [[ -z "$hdd_dosbox" ]]; then
     exit 1
   fi
   timeout 60 sudo -n python3 "$source_dir/.github/scripts/apt-https.py"
-  timeout 120 sudo -n apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=0 update
-  timeout 180 sudo -n apt-get -o Acquire::Retries=0 install -y dosbox
+  # Only the package indexes and packages are needed for this build.
+  apt_download=(-o Acquire::Languages=none -o Acquire::https::Timeout=15 -o Acquire::Retries=2)
+  timeout 240 sudo -n apt-get "${apt_download[@]}" -o APT::Update::Error-Mode=any update
+  timeout 180 sudo -n apt-get "${apt_download[@]}" install -y dosbox
   hdd_dosbox="$(command -v dosbox)"
 fi
 hdd_jwasm="${JWASM:-$source_dir/.work/pc98-tools/JWasm/GccUnixR/jwasm}"
