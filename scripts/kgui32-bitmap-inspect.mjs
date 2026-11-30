@@ -5,13 +5,13 @@ import {inspectExpanded} from './kgui32-expanded-inspect.mjs';
 export async function inspectBitmaps(page){
  const s=await inspectTerminal(page);if(!s?.terminals)return null;
  const expanded=await inspectExpanded(page);if(!expanded)return null;
- const bitmaps=await page.evaluate(({runtime,address,capacity,slots,tokens})=>{
+ const bitmapState=await page.evaluate(({runtime,address,capacity,slots,tokens})=>{
   const read=(p,n)=>atob(window.np2debug.np2.readMemoryBase64(p,n).base64),w=(b,o)=>b.charCodeAt(o)|b.charCodeAt(o+1)<<8,d=(b,o)=>(w(b,o)|w(b,o+2)<<16)>>>0;
   const r=read(runtime,1024),g=read(address,256),heap=window.Module.HEAPU8,base=window.kguiTerminalXmsBacking;
   if(base===undefined||!w(r,40)||d(r,944)!==16||d(r,880)!==0x3147554b)return null;
   const table=read(d(r,24)+8192,4096);let first=-1;
   for(let i=0;i<1024;i++)if((d(table,i*4)&7)===7){first=i;break;}if(first<0)return null;
-  const start=base+(d(table,first*4)&0xfffff000);if(start<0||start+212>heap.length)return null;
+  const start=base+(d(table,first*4)&0xfffff000);if(start<0||start+308>heap.length)return null;
   const u=o=>(heap[start+o]|heap[start+o+1]<<8|heap[start+o+2]<<16|heap[start+o+3]<<24)>>>0;
   // inspectTerminal already bound this backing using all actual CPU samples.
   // Read current private pages atomically, rather than comparing live frame
@@ -27,7 +27,7 @@ export async function inspectBitmaps(page){
    const at=dynamic?app(ptr+id*stride+front*4,4)?.getUint32(0,true):ptr+id*stride+front*(stride/2);
    return at?app(at,bytes):null;
   }
-  return Array.from({length:capacity},(_,id)=>{
+  const bitmaps=Array.from({length:capacity},(_,id)=>{
    const m=app(u(196)+id*36,36);if(!m)return null;const v=o=>m.getUint32(o,true),width=v(12),height=v(16),front=v(28);
    if(width>384||height>256||front>1)return null;
    const raw=width&&height&&v(32)?plane(u(200),u(204),id,front,width*height*2):null;
@@ -50,6 +50,8 @@ export async function inspectBitmaps(page){
     native:{generation:gen,handle,uploaded,pending},window:Object.fromEntries(['x','y','w','h','sx','sy'].map((key,i)=>[key,u(geometry+i*4)])),
     secondary,surfacesVersion:u(236),surfaceBudget:u(252),draws,consistent:!!v(32)&&v(0)===slots[id].generation&&gen===v(0)&&v(4)===tokens[id]&&handle===v(8)&&uploaded===width*height*2&&v(20)===uploaded&&!pending};
   });
+  const canvasBytes=u(276)===0x3257474b&&u(300)===0x3143474b?u(304):0;
+  return {bitmaps,heapPages:d(r,788),canvasBytes};
  },{runtime:s.gui.runtime,address:s.gui.address,capacity:expanded.capacity,slots:expanded.slots,tokens:expanded.bridge?.clients.map(c=>c.token)??[]});
- return {...s,expanded,bitmaps};
+ return {...s,expanded,bitmaps:bitmapState?.bitmaps??null,bitmapHeap:bitmapState&&{pages:bitmapState.heapPages,canvasBytes:bitmapState.canvasBytes}};
 }

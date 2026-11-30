@@ -12,6 +12,7 @@ export async function imageTests(p,video,suite='images'){
  const thumbnail=Array.from({length:64*48},(_,i)=>large.pixels[Math.floor(Math.floor(i/64)*256/48)*384+Math.floor((i%64)*384/64)]);
  const stress=suite==='surfaces',owners=stress?4:1;
  const cachePages=owners*Math.ceil(large.pixels.length*2/4096);
+ const surfacePages=s=>s.bitmapHeap?s.bitmapHeap.pages-s.bitmapHeap.canvasBytes/4096:undefined;
  const vector=await h.bootHdd(fixture,true,stress?32:16);let s=await until(s=>s.expanded.capacity===(stress?4:2),'image runtime profile');
  assert.equal(s.gui.cpu.heapPages,0,'the desktop allocates no bitmap pages before a surface arrives');
  async function accepted(id,expected){const hash=pixelHash(expected);return until(s=>{assert.notEqual(s.expanded.slots[id].state,4,'image owner fault');return s.bitmaps[id]?.consistent&&s.bitmaps[id].hash===hash&&samples(s,id)[8]===hash&&samples(s,id)[2]>0;},'accepted actual image '+id,600000);}
@@ -27,15 +28,14 @@ export async function imageTests(p,video,suite='images'){
  }
  const transportBefore=await inspectTransfer(h.page(),s.gui.owner),started=Date.now();assert(transportBefore);
  for(let id=0;id<owners;id++){await p.launch('image',id);await p.end(id);await p.run(id,'KGIMAGE.EXE work LARGE.BMP');await accepted(id,large.pixels);}
- s=await p.inspect();
+ s=await until(s=>surfacePages(s)===cachePages,'Only one complete RGB565 front per owner remains allocated');
  const bitmapSdk=h.manifest.bitmap_sdk;
  assert.equal(s.bitmaps[0].surfacesVersion,bitmapSdk.cache_version);
  assert.equal(s.bitmaps[0].surfaceBudget,bitmapSdk.desktop_cache_budget_bytes);
  assert.equal(new Set(s.expanded.slots.slice(0,owners).map(s=>s.physical)).size,owners);
  assert(s.bitmaps.slice(0,owners).every(b=>b.width===384&&b.height===256));
- assert.equal(s.gui.cpu.heapPages,cachePages,'one complete RGB565 front per owner');
  for(let id=0;id<owners;id++){await rendered(id);assert.deepEqual((await p.inspect()).bitmaps[id].pixels,large.pixels);}
- p.pass(stress?'Four independent 384x256 CPU-decoded surfaces use one committed cache per owner in the 32 MiB profile; cached pixels and focused Canvas rectangles match independent BMP decoding':'A maximum 384x256 surface has exact CPU-decoded bytes and visible Canvas pixels in the default 16 MiB profile',{surfaceBudget:s.bitmaps[0].surfaceBudget,heapPages:s.gui.cpu.heapPages,owners:s.expanded.slots.slice(0,owners).map(s=>({physical:s.physical,pd:s.pd}))});
+ p.pass(stress?'Four independent 384x256 CPU-decoded surfaces use one committed cache per owner in the 32 MiB profile; cached pixels and focused Canvas rectangles match independent BMP decoding':'A maximum 384x256 surface has exact CPU-decoded bytes and visible Canvas pixels in the default 16 MiB profile',{surfaceBudget:s.bitmaps[0].surfaceBudget,heapPages:s.bitmapHeap.pages,canvasBytes:s.bitmapHeap.canvasBytes,owners:s.expanded.slots.slice(0,owners).map(s=>({physical:s.physical,pd:s.pd}))});
  if(stress){
   const before=await p.inspect(),inverted=large.pixels.map(v=>v^65535);await p.focus(3);
   // Watch before the input arrives. Playwright polls inside the page, so a
@@ -55,8 +55,7 @@ export async function imageTests(p,video,suite='images'){
    const b=s.bitmaps[3];assert.notEqual(s.expanded.slots[3].state,4);
    return b?.consistent&&b.hash===invertedHash&&samples(s,3)[8]===b.hash;
   },'atomic maximum-size fourth-owner replacement',600000);
-  await rendered(3);s=await p.inspect();
-  assert.equal(s.gui.cpu.heapPages,cachePages,'committing a transfer releases the previous image');
+  await rendered(3);s=await until(s=>surfacePages(s)===cachePages,'Completed replacement releases the previous image');
   for(let id=0;id<3;id++){assert.deepEqual(s.bitmaps[id].pixels,large.pixels);assert.equal(s.expanded.slots[id].generation,before.expanded.slots[id].generation);assert(s.expanded.slots[id].usage.runs>before.expanded.slots[id].usage.runs);}
   const transportAfter=await inspectTransfer(h.page(),s.gui.owner),elapsedMs=Date.now()-started,delta=Object.fromEntries(Object.keys(transportAfter).map(k=>[k,(transportAfter[k]-transportBefore[k])>>>0]));assert(delta.statusRequests>0);assert(delta.uploads>0);assert(delta.statusBytes>=delta.statusRequests*72&&delta.statusBytes<=delta.statusRequests*144);assert(delta.uploadBytes>=delta.uploads*3144&&delta.uploadBytes<=delta.uploads*3216);p.pass('Real partial uploads preserve the previous complete front; measured live large-image traffic uses 72-byte status/control replies and at most 3216 bytes per upload; original 3144-byte ABI, pixels, peers and acknowledgements remain exact',{delta,elapsedMs,statusOldBytesPerRequest:6288,uploadOldBytesPerRequest:6288});
   assert.equal(sha(await h.disk('hdd')),sha(fixture));await p.cleanup(vector);p.pass('Editing the fourth maximum-size owner changes only its pixels while all three peers retain their complete private images and continue execution; all four owners reclaim XMS/DOS/guards with unchanged media');return;

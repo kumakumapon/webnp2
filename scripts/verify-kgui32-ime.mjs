@@ -25,8 +25,8 @@ async function convert(roman,reading,id=0){await h.type(roman);await h.key('SPAC
 function invariant(before,after){for(const k of ['bytes','hash','cursor','anchor','dirty','history','redo'])assert.equal(after[k],before[k],k);}
 async function clearDocument(){await h.key('F4');await h.key('CTRL+A');await h.key('BS');await doc('');await h.key('F4');}
 async function pixels(id,text,row=24){
- const s=await h.inspect(),o=h.origin(s,id),glyphs=sjisUnits(sjis(text)).map(c=>cgGlyph(bmp,c)),width=sjis(text).length*8;
- const rgba=await h.page().evaluate(({x,y,width})=>{const source=document.querySelector('#canvas'),c=document.createElement('canvas');c.width=source.width;c.height=source.height;const g=c.getContext('2d');g.drawImage(source,0,0);return Array.from(g.getImageData(x,y,width,16).data);},{x:o.x+16,y:o.y+70+row,width});
+ const s=await h.inspect(),o=h.canvasOrigin(s,id),glyphs=sjisUnits(sjis(text)).map(c=>cgGlyph(bmp,c)),width=sjis(text).length*8;
+ const rgba=await h.page().evaluate(({x,y,width})=>{const source=document.querySelector('#canvas'),c=document.createElement('canvas');c.width=source.width;c.height=source.height;const g=c.getContext('2d');g.drawImage(source,0,0);return Array.from(g.getImageData(x,y,width,16).data);},{x:o.x+8,y:o.y+row,width});
  let at=0;for(const g of glyphs){for(let y=0;y<16;y++)for(let x=0;x<g.columns*8;x++)assert.equal(rgba[(y*width+at+x)*4]<100,!!(g.bits[Math.floor(x/8)*16+y]&(128>>(x%8))),'native preedit CG-ROM pixel');at+=g.columns*8;}
 }
 async function openWork(name,fd=false){await h.focus(0);await h.key('CTRL+O');await h.until(s=>s.editors[0]?.mode===1,'Open');if(fd)await h.key('CTRL+W');await h.type(name);await h.key('TAB');await h.key('ENTER');return h.until(s=>s.editors[0]?.mode===0&&!s.editors[0].dirty,'Opened '+name);}

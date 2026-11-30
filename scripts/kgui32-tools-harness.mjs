@@ -77,10 +77,15 @@ export async function toolsHarness(base,output,video,options={}){
   await focusTaskbar(id);
   return until(s=>s.gui.app.active===id+2,'active '+id);
  }
- function origin(s,id){const c=s.canvases[id];return {x:id?s.gui.width-c.width-32:16,y:id?Math.max(40,s.gui.height-c.height-144):40};}
- async function control(id,code){await focus(id);const s=await until(s=>s.canvases[id]?.buttons.some(b=>b.id===code),'control '+code),b=s.canvases[id].buttons.find(b=>b.id===code),o=origin(s,id);await click(o.x+8+b.x+Math.floor(b.w/2),o.y+70+b.y+Math.floor(b.h/2));}
+ function origin(s,id){const b=s.layers?.primary[id]?.bounds;if(b)return {x:b.x,y:b.y};const c=s.primaryCanvases[id]??s.canvases[id];return {x:id?s.gui.width-c.width-32:16,y:id?Math.max(40,s.gui.height-c.height-144):40};}
+ function canvasOrigin(s,id){const p=s.canvases[id]?.origin;if(p)return p;const o=origin(s,id);return {x:o.x+8,y:o.y+70};}
+ async function control(id,code){
+  await focus(id);const s=await until(s=>s.canvases[id]?.buttons.some(b=>b.id===code),'control '+code);
+  const b=s.canvases[id].buttons.find(b=>b.id===code),o=canvasOrigin(s,id);
+  await click(o.x+b.x+Math.floor(b.w/2),o.y+b.y+Math.floor(b.h/2));
+ }
  async function input(id,x,y,value,oldLength=12){
-  await focus(id);const s=await inspect(),o=origin(s,id);await click(o.x+8+x,o.y+70+y);
+  await focus(id);const s=await inspect(),o=canvasOrigin(s,id);await click(o.x+x,o.y+y);
   const fields=(await inspect()).canvases[id].draws.filter(d=>d.x<=x&&d.y<=y&&y-d.y<20).sort((a,b)=>b.x-a.x||b.y-a.y),field=fields[0];assert(field,'retained input field');
   const shown=s=>s.canvases[id]?.draws.find(d=>d.x===field.x&&d.y===field.y)?.text;
   await key('HOME');let text=shown(await inspect());
@@ -140,5 +145,5 @@ export async function toolsHarness(base,output,video,options={}){
  function pass(name){results.push(name);console.log('PASS',name);}
  async function finish(){await writeFile(join(output,'verification.json'),JSON.stringify({video,source:manifest.source_commit,results},null,2)+'\n');}
  async function fail(e){const raw=await page?.evaluate(()=>({registers:window.np2debug.np2.dbgReadRegs(),conventionalBase:0x10000,conventional:window.np2debug.np2.readMemoryBase64(0x10000,0x90000).base64})).catch(()=>null);await writeFile(join(output,'failure.json'),JSON.stringify({error:String(e),last:await inspect().catch(()=>last),results,raw},null,2)+'\n');await page?.screenshot({path:join(output,'failure.png')}).catch(()=>{});}
- return {manifest,distribution,fd,hdd,legacy,inspect,until,guiUntil,key,type,enterCommand,chord,click,point,button,focus,focusTaskbar,origin,control,input,boot,bootHdd,launchEditor,setText,open,save,end,run,disk,exit,unchangedFd,shot,dragToMaximum,pass,finish,fail,closeContext:()=>ctx.close(),close:()=>browser.close(),page:()=>page,output};
+ return {manifest,distribution,fd,hdd,legacy,inspect,until,guiUntil,key,type,enterCommand,chord,click,point,button,focus,focusTaskbar,origin,canvasOrigin,control,input,boot,bootHdd,launchEditor,setText,open,save,end,run,disk,exit,unchangedFd,shot,dragToMaximum,pass,finish,fail,closeContext:()=>ctx.close(),close:()=>browser.close(),page:()=>page,output};
 }

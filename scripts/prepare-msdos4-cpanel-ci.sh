@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_commit=a0df4c59a701b3cc0a71effce43ec32516b442a9
+source_commit=e826f9e5f30a246f8295c7990626f3edce3f5ec2
 source_dir="$(mktemp -d)"
-trap 'rm -rf "$source_dir"' EXIT
+legacy_sdk_dir="$(mktemp -d)"
+trap 'rm -rf "$source_dir" "$legacy_sdk_dir"' EXIT
 
 git -C "$source_dir" init --quiet
 git -C "$source_dir" remote add origin https://github.com/kumakumapon/MS-DOS.git
@@ -45,3 +46,13 @@ cp "$source_dir/tools/k38632/build/PRACT32.debug.json" "$source_dir/tools/k38632
 
 # Exact GUI code/symbols for CPU-frame diagnosis in Actions artifacts.
 cp "$source_dir/tools/kgui32/build/desktop.elf" "$source_dir/tools/kgui32/build/KGUI32.EXE" test-results/practical32-sdk/
+
+# Keep a genuinely old SDK executable alongside the new window protocol test
+# client. Both are injected into a disposable HDD by the browser verifier.
+legacy_sdk_commit=a0df4c59a701b3cc0a71effce43ec32516b442a9
+git -C "$source_dir" fetch --quiet --depth=1 origin "$legacy_sdk_commit"
+git -C "$source_dir" archive "$legacy_sdk_commit" tools | tar -x -C "$legacy_sdk_dir"
+make -C "$legacy_sdk_dir/tools/kgui32" build/KGCALC.EXE
+cp "$legacy_sdk_dir/tools/kgui32/build/KGCALC.EXE" test-results/practical32-sdk/LEGACYC.EXE
+cp "$source_dir/tools/kgui32/build/KGWTEST.EXE" test-results/practical32-sdk/KGWTEST.EXE
+printf '%s\n' "$legacy_sdk_commit" > test-results/practical32-sdk/legacy-sdk-source.txt
