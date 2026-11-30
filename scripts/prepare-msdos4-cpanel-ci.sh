@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_commit=a0df4c59a701b3cc0a71effce43ec32516b442a9
+source_commit=e826f9e5f30a246f8295c7990626f3edce3f5ec2
 source_dir="$(mktemp -d)"
-trap 'rm -rf "$source_dir"' EXIT
+legacy_sdk_dir="$(mktemp -d)"
+trap 'rm -rf "$source_dir" "$legacy_sdk_dir"' EXIT
 
 git -C "$source_dir" init --quiet
 git -C "$source_dir" remote add origin https://github.com/kumakumapon/MS-DOS.git
@@ -19,8 +20,10 @@ if [[ -z "$hdd_dosbox" ]]; then
     exit 1
   fi
   timeout 60 sudo -n python3 "$source_dir/.github/scripts/apt-https.py"
-  timeout 120 sudo -n apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=0 update
-  timeout 180 sudo -n apt-get -o Acquire::Retries=0 install -y dosbox
+  # Only the package indexes and packages are needed for this build.
+  apt_download=(-o Acquire::Languages=none -o Acquire::https::Timeout=15 -o Acquire::Retries=2)
+  timeout 240 sudo -n apt-get "${apt_download[@]}" -o APT::Update::Error-Mode=any update
+  timeout 180 sudo -n apt-get "${apt_download[@]}" install -y dosbox
   hdd_dosbox="$(command -v dosbox)"
 fi
 hdd_jwasm="${JWASM:-$source_dir/.work/pc98-tools/JWasm/GccUnixR/jwasm}"
@@ -45,3 +48,13 @@ cp "$source_dir/tools/k38632/build/PRACT32.debug.json" "$source_dir/tools/k38632
 
 # Exact GUI code/symbols for CPU-frame diagnosis in Actions artifacts.
 cp "$source_dir/tools/kgui32/build/desktop.elf" "$source_dir/tools/kgui32/build/KGUI32.EXE" test-results/practical32-sdk/
+
+# Keep a genuinely old SDK executable alongside the new window protocol test
+# client. Both are injected into a disposable HDD by the browser verifier.
+legacy_sdk_commit=a0df4c59a701b3cc0a71effce43ec32516b442a9
+git -C "$source_dir" fetch --quiet --depth=1 origin "$legacy_sdk_commit"
+git -C "$source_dir" archive "$legacy_sdk_commit" tools | tar -x -C "$legacy_sdk_dir"
+make -C "$legacy_sdk_dir/tools/kgui32" build/KGCALC.EXE
+cp "$legacy_sdk_dir/tools/kgui32/build/KGCALC.EXE" test-results/practical32-sdk/LEGACYC.EXE
+cp "$source_dir/tools/kgui32/build/KGWTEST.EXE" test-results/practical32-sdk/KGWTEST.EXE
+printf '%s\n' "$legacy_sdk_commit" > test-results/practical32-sdk/legacy-sdk-source.txt

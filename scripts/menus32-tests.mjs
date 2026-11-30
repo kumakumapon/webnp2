@@ -14,8 +14,9 @@ export async function menuTests(p,video){
   const s=await p.inspect();await h.page().touchscreen.tap(box.x+x*box.width/s.gui.width,box.y+y*box.height/s.gui.height);
  }
  async function control(id,code){
-  const s=await until(s=>draws(s,id).some(d=>d.op===3&&d.handle===code),'touch control '+code),d=draws(s,id).find(d=>d.op===3&&d.handle===code),r=s.bitmaps[id].window;
-  await tap(r.x+8+d.x+Math.floor(d.w/2),r.y+70+d.y+Math.floor(d.h/2));
+  const s=await h.until(s=>s.canvases[id]?.controls.includes(code),'touch control '+code);
+  const d=s.canvases[id].buttons.find(d=>d.id===code),origin=h.canvasOrigin(s,id);
+  await tap(origin.x+d.x+Math.floor(d.w/2),origin.y+d.y+Math.floor(d.h/2));
  }
  async function open(id){const s=await p.inspect(),r=s.bitmaps[id].window;await tap(r.x+36,r.y+16);return until(s=>draws(s,id).some(d=>d.op===3&&d.handle===BACK),'titlebar Menu '+id);}
  async function choose(id,item){
@@ -79,7 +80,14 @@ export async function menuTests(p,video){
  p.pass('Editor menu reaches selection/copy/EOL/find; modal sheet prevents commands; cancelled close preserves the exact dirty document');
  await welcome(292,230);await until(s=>samples(s)[0]===0x3246474b&&samples(s)[2]>0,'touch Files launcher');await choose(0,2);await until(s=>samples(s)[9]&32,'Files menu switches to Work');await choose(0,6);await until(s=>s.expanded.slots[0].state===0,'Files menu close');
  await welcome(292,266);await until(s=>samples(s)[0]===0x3149474b&&samples(s)[2]>0&&s.bitmaps[0].consistent,'touch Images launcher');s=await p.inspect();const imageHash=s.bitmaps[0].hash;
- await choose(0,4);await until(s=>s.bitmaps[0].consistent&&s.bitmaps[0].hash!==imageHash,'Images menu invert with filename focus');await choose(0,6);await until(s=>s.bitmaps[0].consistent&&s.bitmaps[0].hash===imageHash,'Images menu undo');
+ await choose(0,4);s=await until(s=>s.bitmaps[0].consistent&&s.bitmaps[0].hash!==imageHash,'Images menu invert with filename focus');
+ const inverted=s.bitmaps[0].hash;
+ await choose(0,13);
+ await h.until(s=>s.canvases[0]?.window&&s.canvases[0].controls.includes(27),'Images close opens a separate confirmation');
+ await control(0,27);
+ await until(s=>s.bitmaps[0].consistent&&s.bitmaps[0].hash===inverted&&samples(s)[14]&&!(samples(s)[15]>>4),
+   'Cancel keeps the edited image and returns to its controls');
+ await choose(0,6);await until(s=>s.bitmaps[0].consistent&&s.bitmaps[0].hash===imageHash,'Images menu undo');
  await choose(0,13);await until(s=>s.expanded.slots[0].state===0,'Images menu closes clean original');
  await welcome(292,164);await until(s=>samples(s)[0]===0x32574b47&&samples(s)[2]>0,'touch dictionary launcher');await choose(0,7);await until(s=>samples(s)[19]!==0,'dictionary IME menu');await choose(0,8);await until(s=>s.expanded.slots[0].state===0,'dictionary menu close');
  p.pass('Files, Images and dictionary menus execute owned commands; invert/Undo restores every image pixel without saving');

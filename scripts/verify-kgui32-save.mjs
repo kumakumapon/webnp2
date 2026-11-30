@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
 import {assertProtected,inspectFat,fullWorkspace,wideWorkspace} from './kgui32-workspace-fat.mjs';
-import {inspectClients} from './kgui32-client-inspect.mjs';
+import {inspectWorkspace} from './kgui32-workspace-inspect.mjs';
 import {E2E_CLOCK} from './e2e-clock.mjs';
 const [base='http://127.0.0.1:4176/',out='test-results/editor',video='pegc']=process.argv.slice(2);
 const manifest=JSON.parse(await readFile(new URL('../public/kgui32/manifest.json',import.meta.url)));
@@ -14,10 +14,7 @@ const fnv=s=>{let h=2166136261;for(const b of Buffer.from(s))h=Math.imul(h^b,167
 await mkdir(out,{recursive:true});const results=[],errors=[];
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM??'/usr/bin/chromium',args:process.env.WEBNP2_NO_SANDBOX==='1'?['--no-sandbox']:[]});
 let page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));
-async function inspect(){const s=await inspectClients(page);if(!s)return null;s.editors=s.cpu.diagnostics.map(d=>{const v=d.pm32?.samples;if(v?.[0]!==0x3345474b)return null;return Object.fromEntries(['magic','version','frames','events','bytes','hash','cursor','anchor','dirty','mode','top','heartbeat','error','history','redo','reserved'].map((k,i)=>[k,v[i]]));});s.canvases=s.bridge?.arena?await page.evaluate(arena=>[0,1].map(id=>{
- const b=atob(window.np2debug.np2.readMemoryBase64(arena*16+id*4096,3144).base64),d=o=>(b.charCodeAt(o)|b.charCodeAt(o+1)<<8|b.charCodeAt(o+2)<<16|b.charCodeAt(o+3)<<24)>>>0;
- return {width:d(28),height:d(32),controls:Array.from({length:Math.min(d(36),40)},(_,i)=>72+i*76).filter(at=>d(at)===3).map(at=>d(at+24))};
-}),s.bridge.arena):[];return s;}
+const inspect=()=>inspectWorkspace(page);
 async function until(test,label){console.log('CHECK '+label);let s;for(let end=Date.now()+120000;Date.now()<end;){s=await inspect().catch(()=>null);if(s&&test(s))return s;await page.waitForTimeout(100);}throw Error(label+' '+JSON.stringify({e:s?.editors,app:s?.gui.app,states:s?.cpu.views}));}
 const key=async text=>{await page.evaluate(text=>window.np2debug.np2.sendKeys(text),text);await page.waitForTimeout(250);};
 const type=async text=>{await page.evaluate(text=>window.np2debug.np2.typeText(text),text);await page.waitForTimeout(250);};
@@ -44,8 +41,18 @@ try{
   const fat=assertProtected(bootDisk,await disk()),expected=Buffer.alloc(65536);for(let i=0;i<expected.length;i++)expected[i]=i%79===78?10:65+i%26;expected[0]=33;expected[65535]=63;assert.deepEqual(fat.files.get('WORK/WIDE.TXT'),expected);assert.ok(!fat.files.has('WORK/WIDE.TMP')&&!fat.files.has('WORK/WIDE.BAK'));await key('F10');s=await until(s=>!s.gui.ready&&s.gui.state===3,'DOS after wide probe');cleanup(s);assert.equal(await criticalVector(),oldCritical);assertProtected(bootDisk,await disk());pass('actual CPL3 creates, replaces, reads and verifies all 65,536 bytes across DOS/XMS boundaries without leaks or unrelated changes');
  }else{
  const initial='saved text\nsecond line';await type(initial.replaceAll('\n','\r'));await until(s=>s.editors[0]?.hash===fnv(initial),'typed document');
- await key('CTRL+S');await until(s=>s.editors[0]?.mode===3&&s.canvases[0]?.controls.includes(701),'Save opens shared Save As dialog');
- if(video==='cirrus'){await drag(600,454,600,302);await until(s=>s.canvases[0]?.height===168&&s.canvases[0]?.controls.includes(701),'save picker at minimum height');await drag(600,302,600,454);await until(s=>s.canvases[0]?.height===320&&s.canvases[0]?.controls.includes(701),'save picker restored');}
+ await key('CTRL+S');s=await until(s=>s.editors[0]?.mode===3&&s.canvases[0]?.window&&s.canvases[0].controls.includes(701),'Save opens an independent Save As dialog');
+ if(video==='cirrus'){
+  const parent=s.layers.primary[0].bounds,originalHeight=s.canvases[0].height;
+  const resize=async height=>{
+   const canvas=(await inspect()).canvases[0];
+   const x=canvas.origin.x+canvas.width-3,y=canvas.origin.y+canvas.height-3;
+   await drag(x,y,x,y+height-canvas.height);
+   const view=await until(s=>s.canvases[0]?.window&&s.canvases[0].height===height&&s.canvases[0].controls.includes(701),'Save As height '+height);
+   assert.deepEqual(view.layers.primary[0].bounds,parent);
+  };
+  await resize(168);await resize(originalHeight);
+ }
  await type('NOTE.TXT');await key('ENTER');
  if(full){
   s=await until(s=>s.editors[0]?.mode===0&&s.editors[0]?.error===28,'real full disk failure');assert.equal(s.editors[0].dirty,1);assert.equal(s.editors[0].hash,fnv(initial));assert.equal(s.cpu.diagnostics[0].pm32.openFiles,0);

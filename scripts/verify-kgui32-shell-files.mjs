@@ -32,8 +32,8 @@ async function windowRect(id, expectedWindow) {
 async function tapControl(id) {
   const state = await h.until(s => s.canvases[0]?.controls.includes(id), 'Touchable control ' + id);
   const control = state.canvases[0].buttons.find(b => b.id === id);
-  const frame = await windowRect(0);
-  await tap(frame.x + 8 + control.x + control.w / 2, frame.y + 70 + control.y + control.h / 2);
+  const origin = h.canvasOrigin(state, 0);
+  await tap(origin.x + control.x + control.w / 2, origin.y + control.y + control.h / 2);
 }
 const crumb = (id, label) => h.until(s => s.canvases[0]?.buttons.some(b => b.id === id && b.text === label), label + ' breadcrumb');
 async function find(name) {

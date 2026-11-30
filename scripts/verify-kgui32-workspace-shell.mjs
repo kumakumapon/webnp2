@@ -27,8 +27,8 @@ async function launch(query, program, id = 0) {
 async function chooseRow(value) {
   const frame = await h.until(s => s.canvases[0]?.draws.some(d => d.y >= 44 && (d.text === value || d.text.startsWith(value + ' '))), value + ' row');
   const row = frame.canvases[0].draws.find(d => d.y >= 44 && (d.text === value || d.text.startsWith(value + ' ')));
-  const o = h.origin(frame, 0);
-  await h.click(o.x + 24, o.y + 70 + row.y + 8);
+  const origin = h.canvasOrigin(frame, 0);
+  await h.click(origin.x + 16, origin.y + row.y + 8);
 }
 async function navigate(folder) {
   await chooseRow(folder);

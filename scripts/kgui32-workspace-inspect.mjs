@@ -1,3 +1,4 @@
+import {inspectLayers, layerCanvas} from './kgui32-layers-inspect.mjs';
 import {inspectClients} from './kgui32-client-inspect.mjs';
 export async function inspectWorkspace(page){
  const s=await inspectClients(page);if(!s)return null;
@@ -31,7 +32,7 @@ export async function inspectWorkspace(page){
    return Object.fromEntries(['magic','scheme','script','bytes','pending','cursor','candidates','selected','selecting','target','dictionary','hash'].map((k,i)=>[k,u(64+i*4)]));
   });
  },s.cpu.mixedAddress);
- const canvases=s.bridge?.arena?await page.evaluate(arena=>[0,1].map(id=>{
+ const legacy=s.bridge?.arena?await page.evaluate(arena=>[0,1].map(id=>{
   const b=atob(window.np2debug.np2.readMemoryBase64(arena*16+id*4096,3144).base64);
   const d=o=>(b.charCodeAt(o)|b.charCodeAt(o+1)<<8|b.charCodeAt(o+2)<<16|b.charCodeAt(o+3)<<24)>>>0;
   const commands=Array.from({length:Math.min(d(36),40)},(_,i)=>72+i*76);
@@ -39,5 +40,20 @@ export async function inspectWorkspace(page){
    largeText:commands.filter(at=>d(at)===6).map(at=>b.slice(at+28,at+76).split('\0')[0]),
    texts:commands.filter(at=>d(at)===2).map(at=>b.slice(at+28,at+76).split('\0')[0])};
  }),s.bridge.arena):[];
- return {...s,editors,imes,canvases};
+ const layers = await inspectLayers(page, s.gui);
+ const primaryCanvases = legacy.map((canvas, id) => {
+  const root = layers?.primary[id];
+  if (!root) return canvas;
+  const b = root.bounds, origin = {x:b.x+8,y:b.y+70};
+  if (root.frame?.bytes) return layerCanvas(root.frame.commands,b.w-16,b.h-104,origin);
+  return {...canvas, origin};
+ });
+ const canvases = primaryCanvases.map((canvas, id) => {
+  const sheet = layers?.windows.filter(w => w.owner===id && (w.kind===2 || w.kind===3) &&
+    w.bounds.w && w.frame?.revision).sort((a,b)=>b.kind-a.kind||b.z-a.z)[0];
+  if (!sheet) return canvas;
+  const b=sheet.bounds;
+  return layerCanvas(sheet.frame.commands,b.w-8,b.h-34,{x:b.x+4,y:b.y+30},sheet.id);
+ });
+ return {...s,editors,imes,layers,primaryCanvases,canvases};
 }
