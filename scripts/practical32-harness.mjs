@@ -1,3 +1,4 @@
+import {endWindowTask} from './kgui32-task-controls.mjs';
 // Finite Actions client. Observe real CPU/PTEs/retained frames; never write RAM.
 import assert from 'node:assert/strict';
 import {writeFile,readFile} from 'node:fs/promises';
@@ -59,14 +60,14 @@ export async function practicalHarness(base,output,video,options={}){
   throw Error(label+' '+JSON.stringify({error,slots:snapshot?.expanded.slots.map(s=>({id:s.id,state:s.state,pm:s.pm})),native:snapshot?.native}));
  }
  const until=(f,label,timeout=120000)=>poll(inspect,f,label,timeout);
- async function observeControl(broker=false){
-  const expanded=await inspectExpanded(h.page(),{compact:true});
+ async function observeControl({broker=false,clients=false}={}){
+  const expanded=await inspectExpanded(h.page(),{compact:true,clients});
   if(!expanded)return null;
   const native=broker?await inspectBroker():null;
   return broker&&!native?null:{expanded,gui:expanded.gui,native};
  }
  const untilSlot=(f,label,timeout=120000)=>poll(()=>observeControl(),f,label,timeout);
- const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl(true),f,label,timeout);
+ const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl({broker:true}),f,label,timeout);
  async function observeProcess(){
   const expanded=await inspectExpanded(h.page(),{compact:true,screens:true});
   if(!expanded)return null;
@@ -83,11 +84,13 @@ export async function practicalHarness(base,output,video,options={}){
  }
  async function end(id){
   await focus(id);
-  const s=await untilSlot(()=>true,'End slot ready');
-  const input={address:s.gui.address,cookie:s.gui.cookie,manager:s.expanded.address,capacity:s.expanded.capacity,id};
-  const hit=await h.page().waitForFunction(sampleGuiSurface,input,{timeout:120000});
-  const {window:r}=await hit.jsonValue();await hit.dispose();
-  await h.click(r.x+230,r.y+48);
+  const s=await poll(()=>observeControl({clients:true}),s=>s.expanded.bridge?.ready,'End slot ready',120000);
+  const geometry={address:s.gui.address,cookie:s.gui.cookie,manager:s.expanded.address,capacity:s.expanded.capacity,id};
+  const hit=await h.page().waitForFunction(sampleGuiSurface,geometry,{timeout:120000});
+  let bounds;
+  try { bounds=(await hit.jsonValue()).window; }
+  finally { await hit.dispose(); }
+  await endWindowTask(h.click,bounds,s.expanded,id);
   return untilSlot(s=>s.expanded.slots[id].state===0,'End '+id);
  }
  async function run(id,command){
@@ -96,7 +99,7 @@ export async function practicalHarness(base,output,video,options={}){
   await h.enterCommand(command);
   return untilSlot(s=>s.expanded.slots[id].generation!==generation,'Run '+command);
  }
- async function control(id,code){await focus(id);const s=await until(s=>s.bitmaps[id].draws.some(d=>d.op===3&&d.handle===code),'retained control '+code),events=samples(s,id)[3];const b=s.bitmaps[id].draws.find(d=>d.op===3&&d.handle===code);const r=s.bitmaps[id].window;await h.click(r.x+8+b.x+Math.floor(b.w/2),r.y+70+b.y+Math.floor(b.h/2));return until(s=>samples(s,id)[3]>events||s.expanded.slots[id].state===0,'control '+code);}
+ async function control(id,code){await focus(id);const s=await until(s=>s.bitmaps[id].draws.some(d=>d.op===3&&d.handle===code),'retained control '+code),events=samples(s,id)[3];const b=s.bitmaps[id].draws.find(d=>d.op===3&&d.handle===code);const r=s.bitmaps[id].window;await h.click(r.x+8+b.x+Math.floor(b.w/2),r.y+30+b.y+Math.floor(b.h/2));return until(s=>samples(s,id)[3]>events||s.expanded.slots[id].state===0,'control '+code);}
  async function appKey(id,key,timeout=120000){await focus(id);const before=samples(await untilSlot(()=>true,'app input ready'),id);if(key.length===1&&key.charCodeAt(0)>=32)await h.type(key);else await h.key(key);return untilSlot(s=>samples(s,id)[3]>before[3]&&samples(s,id)[2]>before[2]||s.expanded.slots[id].state===0,'app key '+key,timeout);}
  async function appType(id,text){for(const c of text){await focus(id);const before=samples(await untilSlot(()=>true,'app input ready'),id);await h.type(c);await untilSlot(s=>samples(s,id)[3]>before[3]&&samples(s,id)[2]>before[2],'app character '+c);}}
  async function stopAll(){const s=await untilSlot(s=>s.gui.app?.frames,'before cleanup');for(let id=s.expanded.capacity-1;id>=0;id--)if((await untilSlot(()=>true,'cleanup slot '+id)).expanded.slots[id].state!==0)await end(id);}

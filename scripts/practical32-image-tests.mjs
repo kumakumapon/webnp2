@@ -19,7 +19,7 @@ export async function imageTests(p,video,suite='images'){
  async function rendered(id,secondary=false){
   await p.focus(id);await h.point(10,(await p.inspect()).gui.height-48);const s=await until(s=>s.bitmaps[id]?.draws.some(d=>d.op===4||d.op===5),'retained bitmap drawing'),b=s.bitmaps[id],image=secondary?b.secondary:b;
   const d=b.draws.find(d=>(d.op===4||d.op===5)&&d.handle===image.handle);assert(d,'visible requested surface');
-  const left=b.window.x+8,top=b.window.y+70,x=left+d.x,y=top+d.y,sourceWidth=d.op===5?d.sourceWidth:d.w,sourceHeight=d.op===5?d.sourceHeight:d.h;
+  const left=b.window.x+8,top=b.window.y+30,x=left+d.x,y=top+d.y,sourceWidth=d.op===5?d.sourceWidth:d.w,sourceHeight=d.op===5?d.sourceHeight:d.h;
   let l=Math.max(x,left),t=Math.max(y,top),r=Math.min(x+d.w,b.window.x+b.window.w-8),bottom=Math.min(y+d.h,b.window.y+b.window.h-34);
   if(d.op===5&&d.clipW){l=Math.max(l,left+d.clipX);t=Math.max(t,top+d.clipY);r=Math.min(r,left+d.clipX+d.clipW);bottom=Math.min(bottom,top+d.clipY+d.clipH);}
   const width=r-l,height=bottom-t;assert(width>0&&height>0);const want=[];

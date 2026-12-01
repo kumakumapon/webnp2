@@ -72,6 +72,8 @@ export interface PlayerCallbacks {
   onMouseTrackStop: () => void;
   /** 追従モード中、canvas上のホストカーソル位置(ゲスト座標0-639/0-399)を通知する(高頻度)。 */
   onMouseTrack: (x: number, y: number) => void;
+  /** 対応するKGUI32の存在を確認し、指定があればホイールの段数を送る。 */
+  onKguiGesture?: (steps?: number) => boolean;
   /** 追従モード中のマウスボタン押下/解放。button: 0=左/1=右。 */
   onMouseButton: (button: 0 | 1, down: boolean) => void;
   /** 仮想キーボードのキー押下/解放。code は np2 側のキーコード。 */
@@ -2524,6 +2526,19 @@ export function buildPlayerUI(
     callbacks.onMouseTrack(x, y);
   };
   const trackingButtons = new Set<number>();
+  let wheelPixels = 0;
+  canvas.addEventListener('wheel', (event) => {
+    if (event.ctrlKey || !toolbarEnabled || !event.deltaY || !callbacks.onKguiGesture?.()) return;
+    if (isTracking()) trackMousePosition(event);
+    const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? canvas.height : 1;
+    wheelPixels += event.deltaY * unit;
+    const steps = Math.trunc(wheelPixels / 40);
+    if (steps) {
+      wheelPixels -= steps * 40;
+      callbacks.onKguiGesture(steps);
+    }
+    event.preventDefault();
+  }, { passive: false });
   canvas.addEventListener('mousemove', trackMousePosition);
   window.addEventListener('mousemove', (e) => {
     if (trackingButtons.size && e.target !== canvas) trackMousePosition(e);
@@ -2547,7 +2562,7 @@ export function buildPlayerUI(
     trackingButtons.clear();
   });
 
-  // タッチ操作: 1本指移動=カーソル追従 / 短いタップ=左クリック / 長押し(450ms静止)=左ドラッグ / 2本指タップ=右クリック
+  // タッチ操作: 1本指移動=カーソル追従 / 短いタップ=左クリック / 長押し後の移動=左ドラッグ / 対応するKGUI32で静止したまま離す=アプリメニュー / 2本指タップ=右クリック
   let touchState: {
     id: number;
     startX: number;
@@ -2558,6 +2573,7 @@ export function buildPlayerUI(
     lastGX: number;
     lastGY: number;
     twoFinger: boolean;
+    held: boolean;
     lpTimer: number;
   } | null = null;
   const touchToGuest = (tp: Touch): { x: number; y: number } => {
@@ -2587,14 +2603,18 @@ export function buildPlayerUI(
           lastGX: g.x,
           lastGY: g.y,
           twoFinger: false,
+          held: false,
           lpTimer: 0,
         };
         touchState = state;
         callbacks.onMouseTrack(g.x, g.y);
         state.lpTimer = window.setTimeout(() => {
           if (touchState && !touchState.moved && !touchState.twoFinger) {
-            touchState.drag = true;
-            callbacks.onTouchDragStart();
+            if (callbacks.onKguiGesture?.()) touchState.held = true;
+            else {
+              touchState.drag = true;
+              callbacks.onTouchDragStart();
+            }
           }
         }, 450);
       } else if (touchState) {
@@ -2614,6 +2634,10 @@ export function buildPlayerUI(
       if (!tp) return;
       if (!state.moved && Math.hypot(tp.clientX - state.startX, tp.clientY - state.startY) > 12) {
         state.moved = true;
+        if (state.held && !state.twoFinger) {
+          state.drag = true;
+          callbacks.onTouchDragStart();
+        }
         if (!state.drag) clearTimeout(state.lpTimer);
       }
       const g = touchToGuest(tp);
@@ -2633,6 +2657,7 @@ export function buildPlayerUI(
       clearTimeout(state.lpTimer);
       const dur = performance.now() - state.startT;
       if (state.drag) callbacks.onTouchDragEnd();
+      else if (state.held && !state.moved && !state.twoFinger) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
       else if (state.twoFinger && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
       else if (!state.moved && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 0);
       touchState = null;

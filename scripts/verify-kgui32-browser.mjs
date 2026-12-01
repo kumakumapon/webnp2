@@ -52,7 +52,7 @@ try{
  await key('HELP');s=await until(s=>s.files[0]?.selected===directory.length-1&&s.files[0].top>0,'list end');assert.equal(s.files[0].nameHash,nameHash(directory.at(-1).name));
  await key('HOME');await until(s=>s.files[0]?.selected===0&&s.files[0].top===0,'list home');
  // Capture the scrollbar thumb, drag outside the canvas, then release there.
- const canvasX=24,canvasY=110,cw=576,ch=height===400?216:320,rows=Math.floor((ch-104)/16);
+ const canvasX=24,canvasY=70,cw=576,ch=height===400?256:320,rows=Math.floor((ch-104)/16);
  await point(canvasX+cw-18,canvasY+71);await button(1);await until(s=>(s.files[0]?.mode&8)!==0,'thumb captured');
  await point(8,height-35);await until(s=>s.files[0]?.top===directory.length-rows,'drag outside reaches final list page');await button(0);await until(s=>(s.files[0]?.mode&8)===0,'release outside cancels capture');
  await key('HOME');await until(s=>s.files[0]?.top===0,'keyboard after drag');
@@ -62,9 +62,9 @@ try{
  await filter(0,'browse.txt');s=await until(s=>s.files[0]?.matches===1&&s.files[0].nameHash===nameHash('BROWSE.TXT'),'case-insensitive filter');
  await key('TAB');await key('ENTER');s=await until(s=>ready(s,0)&&(s.files[0].mode&1),'preview');
  const content=file('BROWSE.TXT');assert.ok(content.length>65536);assert.equal(s.files[0].bytes,content.length);assert.equal(s.files[0].hash,fnv(content));assert.equal(s.cpu.diagnostics[0].pm32.openFiles,0);assert.ok(s.cpu.diagnostics[0].pm32.heapPages>=Math.ceil(content.length/4096));
- await composed(2);const firstLine=sha(await pixels(36,162,300,16));
+ await composed(2);const firstLine=sha(await pixels(36,122,300,16));
  await key('ROLLDOWN');s=await until(s=>s.files[0]?.top===rows,'preview page down');await key('HELP');s=await until(s=>s.files[0]?.top===1800-rows,'preview end');
- await composed(2);assert.notEqual(sha(await pixels(36,162,300,16)),firstLine,'scrolling redraws actual preview glyphs');await page.screenshot({path:join(output,'preview-end.png')});snapshots.push({label:'complete text bytes and scrolling',...s});pass('over-64-KiB TXT content matches the real file hash; scrolling reaches the last line with no open DOS handle');
+ await composed(2);assert.notEqual(sha(await pixels(36,122,300,16)),firstLine,'scrolling redraws actual preview glyphs');await page.screenshot({path:join(output,'preview-end.png')});snapshots.push({label:'complete text bytes and scrolling',...s});pass('over-64-KiB TXT content matches the real file hash; scrolling reaches the last line with no open DOS handle');
  await key('ESC');s=await until(s=>ready(s,0)&&!(s.files[0].mode&1),'return to same list');assert.equal(s.files[0].matches,1);assert.equal(s.cpu.views[0].generation,gen);assert.equal(s.cpu.diagnostics[0].pm32.heapPages,0);
  await filter(0,'LINES.TXT');await key('TAB');await key('ENTER');s=await until(s=>ready(s,0)&&(s.files[0].mode&1)&&s.files[0].nameHash===nameHash('LINES.TXT'),'newline-heavy preview');assert.equal(s.files[0].hash,fnv(file('LINES.TXT')));await key('HELP');await until(s=>s.files[0]?.top===9001-rows,'all 9001 text lines reachable');await key('ESC');
  await filter(0,'EMPTY.TXT');await key('TAB');await key('ENTER');s=await until(s=>ready(s,0)&&(s.files[0].mode&1)&&s.files[0].bytes===0,'empty preview');assert.equal(s.files[0].hash,fnv(Buffer.alloc(0)));await key('ESC');
@@ -79,7 +79,7 @@ try{
  await key('CTRL+R');s=await until(s=>ready(s,0)&&s.files[0].heartbeat>frozen,'Files resume');assert.equal(s.files[0].hash,fnv(content));assert.equal(s.cpu.views[0].generation,gen);
  await composed(2);await page.screenshot({path:join(output,'files-clock.png')});snapshots.push({label:'clock and stopped/resumed preview',...s});pass('private Files/Clock CPU contexts, focused input and continuing background time survive stop/resume with preview memory retained');
  // Relayout the SDK2 controls on a real resize, preserving private text bytes.
- await point(598,ch+134);await button(1);await point(558,ch+118);await button(0);
+ await point(598,ch+94);await button(1);await point(558,ch+78);await button(0);
  s=await until(s=>ready(s,0)&&s.canvases[0].width===536&&s.canvases[0].height===ch-16,'Files resize and retained frame');
  assert.equal(s.files[0].hash,fnv(content));await composed(2);await page.screenshot({path:join(output,'resized-files.png')});pass('SDK2 relayout receives the resized canvas and preserves complete preview bytes');
  // Reuse the peer slot for real invalid syscall checks; Files remains intact.
@@ -101,7 +101,7 @@ try{
  await run(0,'KGFILES.EXE fault');s=await until(s=>s.cpu.views[0].state===4&&s.cpu.views[0].fault===14,'preview protection fault');assert.equal(s.cpu.views[0].cr2,0x10000);assert.equal(s.cpu.diagnostics[0].pm32.handle,0);assert.equal(s.cpu.diagnostics[0].pm32.heapPages,0);assert.ok(s.cpu.diagnostics[0].pm32.allocations>0);assert.equal(s.cpu.diagnostics[0].pm32.allocations,s.cpu.diagnostics[0].pm32.frees);assert.equal(s.files[1].matches,1);
  await run(0,'KGFILES.EXE');s=await until(s=>ready(s,0),'fresh Files generation');assert.notEqual(s.cpu.views[0].generation,gen);assert.equal(s.files[0].matches,directory.length);assert.equal(s.files[0].metadataHash,metadataHash);assert.equal(s.files[1].nameHash,nameHash('KGCLOCK.EXE'));pass('End and real #PF reclaim preview memory/handles while peer survives; fresh generation restores a clean root');
  if(video==='cirrus'){
-  await point(598,454);await button(1);await point(598,550);await button(0);await until(s=>ready(s,0)&&s.canvases[0].height===416,'maximum client height');
+  await point(598,414);await button(1);await point(598,550);await button(0);await until(s=>ready(s,0)&&s.canvases[0].height===456,'maximum client height');
   for(let i=0;i<4;i++)await key('TAB');await until(s=>s.files[0]?.focus===4,'About focus at maximum size');await key('ENTER');
   await until(s=>(s.files[0]?.mode&4)!==0&&s.canvases[0].controls.includes(900),'complete modal frame at maximum size');await key('ESC');await until(s=>(s.files[0]?.mode&4)===0,'maximum-size dialog dismissed');await key('TAB');
  }else for(let i=0;i<5;i++)await key('TAB');await until(s=>s.files[0]?.focus===5,'Close button focus');await key('ENTER');s=await until(s=>s.cpu.views[0].state===0&&s.gui.ready,'Files normal Close');assert.equal(s.cpu.diagnostics[0].pm32.exitCode,0);

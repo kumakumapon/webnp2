@@ -33,7 +33,7 @@ async function tapControl(code) {
   const s = await has(0, code);
   const b = s.canvases[0].buttons.find(b => b.id === code);
   const o = h.origin(s, 0);
-  await tap(o.x+8+b.x+b.w/2, o.y+70+b.y+b.h/2);
+  await tap(o.x+8+b.x+b.w/2, o.y+30+b.y+b.h/2);
 }
 async function crop(x, y, width, height, previous = '') {
   const result = await h.page().waitForFunction(({x,y,width,height,previous}) => {
@@ -91,11 +91,11 @@ async function choose(name) {
   for(let i=0;i<8;i++){
     const draws=s.canvases[0].draws, o=h.origin(s,0);
     const row=draws.find(d=>d.y>=66&&d.text.startsWith(name+' '));
-    if(row){await h.click(o.x+24,o.y+70+row.y+7);return;}
+    if(row){await h.click(o.x+24,o.y+30+row.y+7);return;}
     const first=draws.find(d=>d.y===66&&d.x===12)?.text;
     const down=draws.find(d=>d.text==='v');
     assert.ok(down,name+' is reachable by scrolling');
-    await h.click(o.x+8+down.x+4,o.y+70+down.y+7);
+    await h.click(o.x+8+down.x+4,o.y+30+down.y+7);
     s=await h.until(t=>t.canvases[0]?.draws.some(d=>d.y===66&&d.x===12&&d.text!==first),'scroll to '+name);
   }
   throw Error('Missing Work file '+name);
@@ -167,7 +167,7 @@ try {
   await h.key('HELP');
   const beforeText=await h.until(s=>s.canvases[0]?.draws.some(d=>d.text==='note'),'document rendered before input');
   const line=beforeText.canvases[0].draws.find(d=>d.text==='note'), origin=h.origin(beforeText,0);
-  const textX=origin.x+8+line.x+32,textY=origin.y+70+line.y;
+  const textX=origin.x+8+line.x+32,textY=origin.y+30+line.y;
   const beforeInput=await meter(first.gui);
   await h.page().evaluate(() => window.Module.ccall('webnp2_key',null,['number','number'],[0x70,1]));
   await h.page().waitForTimeout(180);

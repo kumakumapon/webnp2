@@ -42,7 +42,7 @@ import {
   resolveAudioContext,
 } from './core/module.ts';
 import { getWorkletAudioContext, startWorkletAudio } from './core/audio.ts';
-import { moveAbsoluteGuestMouse, resumeRelativeGuestMouse, syncKguiHostStatus } from './core/kgui-host-status.ts';
+import { kguiGesture, moveAbsoluteGuestMouse, resumeRelativeGuestMouse, syncKguiHostStatus } from './core/kgui-host-status.ts';
 import { describeError, getLang, t, type StringKey } from './ui/strings.ts';
 import { parseAspectModeParam } from './ui/aspect.ts';
 import {
@@ -1981,6 +1981,23 @@ function init(): void {
       },
       onMouseTrack: (x, y) => {
         mouseTrackTarget = { x, y };
+      },
+      onKguiGesture: (steps = 0) => {
+        if (!kguiGesture()) return false;
+        if (!steps) return true;
+        const epoch = mouseTrackEpoch, target = mouseTrackTarget;
+        queueTouchOp(async () => {
+          await mouseTrackHoming;
+          if (epoch !== mouseTrackEpoch) return;
+          mouseTrackButtonTarget = target;
+          try {
+            await trackSettle(1500);
+            if (epoch === mouseTrackEpoch) kguiGesture(steps);
+          } finally {
+            if (epoch === mouseTrackEpoch) mouseTrackButtonTarget = null;
+          }
+        });
+        return true;
       },
       onMouseButton: (button, down) => {
         const epoch = mouseTrackEpoch, target = mouseTrackTarget;

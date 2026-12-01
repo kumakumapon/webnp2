@@ -1,3 +1,4 @@
+import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // CI client only. Real keys/mouse exercise the shipped HDD/FD and native CPU.
 import assert from 'node:assert/strict';
 import {writeFile,readFile} from 'node:fs/promises';
@@ -17,7 +18,7 @@ async function focus(id){
 async function run(id,command){await focus(id);const generation=last.slots[id].generation;await h.enterCommand(command);return until(s=>s.slots[id].generation!==generation&&[1,2,4].includes(s.slots[id].state),'run '+id+' '+command);}
 async function stop(id){
  const s=await focus(id),c=s.bridge?.clients[id];
- if(c?.token&&s.slots[id].kind){const x=id?s.gui.width-c.width-32:16,y=id?Math.max(40,s.gui.height-c.height-144):40;await h.click(x+230,y+48);}else await h.key('CTRL+E');
+ if(c?.token&&s.slots[id].kind){const x=id?s.gui.width-c.width-32:16,y=id?Math.max(40,s.gui.height-c.height-104):40;await endGraphicalTask(h.click,{x,y,h:c.height+64});}else await h.key('CTRL+E');
  return until(s=>s.slots[id].state===0,'end '+id);
 }
 async function finish(vector,before,floppy=false){

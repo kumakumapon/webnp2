@@ -27,7 +27,7 @@ async function choose(name) {
   const row = s => s.canvases[0]?.draws.find(d => d.y >= 44 && (d.text === name || d.text.startsWith(name + ' ')));
   const shown = await h.until(s => row(s), name + ' row');
   const origin = h.origin(shown, 0);
-  await h.click(origin.x + 24, origin.y + 70 + row(shown).y + 8);
+  await h.click(origin.x + 24, origin.y + 30 + row(shown).y + 8);
 }
 async function manage() {
   await launch('files', 'KGFILES.EXE');
@@ -110,7 +110,7 @@ async function validatePreview(fixture, bitmap) {
     context.drawImage(document.querySelector('#canvas'), x, y, 1, 1, 0, 0, 1, 1);
     const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
     return red > 200 && green < 45 && blue < 45;
-  }, {x: origin.x + 8 + Math.floor(shown.canvases[0].width / 2), y: origin.y + 70 + 48}, {timeout: 30000});
+  }, {x: origin.x + 8 + Math.floor(shown.canvases[0].width / 2), y: origin.y + 30 + 48}, {timeout: 30000});
   await pixel.dispose();
   await h.key('ESC');
   await button(430);

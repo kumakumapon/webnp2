@@ -23,7 +23,7 @@ async function files(){
 async function choose(name){
  const s=await h.until(s=>canvas(s)?.draws.some(d=>d.y>=66&&d.text.startsWith(name+' ')),name+' row');
  const row=canvas(s).draws.find(d=>d.y>=66&&d.text.startsWith(name+' ')),o=h.origin(s,0);
- await h.click(o.x+24,o.y+70+row.y+8);
+ await h.click(o.x+24,o.y+30+row.y+8);
 }
 async function input(code,value){
  await button(code);

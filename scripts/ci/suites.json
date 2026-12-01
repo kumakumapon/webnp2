@@ -247,6 +247,14 @@
       {"argv": ["scripts/verify-kgui32-window-compositor.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/window-compositor", "{video}"]}
     ]
   },
+  "document-input": {
+    "matrix": {"video": ["pegc", "cirrus"]},
+    "timeout": 30,
+    "base": "/webnp2/",
+    "commands": [
+      {"argv": ["scripts/verify-kgui32-document-input.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/document-input", "{video}"]}
+    ]
+  },
   "files-editor": {
     "matrix": {"video": ["pegc", "cirrus"]},
     "timeout": 45,

@@ -1,3 +1,4 @@
+import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // CI client only. Real shipped DOS apps, CPU samples and PTE-matched private
 // buffers; all actions use keyboard/mouse and no guest memory is written.
 import assert from 'node:assert/strict';
@@ -29,7 +30,7 @@ async function focus(id){
  await h.focusTaskbar(id);
  return until(s=>s.gui.app.active===id+2,'focus '+id);
 }
-async function stop(id){const s=await focus(id),w=s.bitmaps[id].window;await h.click(w.x+230,w.y+48);return until(s=>s.expanded.slots[id].state===0,'End '+id);}
+async function stop(id){const s=await focus(id),w=s.bitmaps[id].window;await endGraphicalTask(h.click,w);return until(s=>s.expanded.slots[id].state===0,'End '+id);}
 async function run(id,command){
  await focus(id);const generation=last.expanded.slots[id].generation;
  await h.enterCommand(command);return until(s=>s.expanded.slots[id].generation!==generation,'Run '+command);
@@ -41,7 +42,7 @@ async function finished(vector,before,floppy=false){assert.equal(sha(await h.dis
 function rgba(value){if(video==='pegc'){const q=[value>>11,value>>5&63,value&31].map((v,i)=>Math.floor((Math.floor(v*255/(i===1?63:31))+25)/51)*51);value=(q[0]>>3)<<11|(q[1]>>2)<<5|(q[2]>>3);}const r=value>>11,g=value>>5&63,b=value&31;return [r<<3|r>>2,g<<2|g>>4,b<<3|b>>2,255];}
 async function rendered(id=0){
  const current=await until(s=>s.gui.app?.frames,'before pixel inspection');await h.point(10,current.gui.height-48);
- const s=await until(s=>s.bitmaps[id]?.consistent&&s.bitmaps[id].draws.some(d=>d.op===4),'committed bitmap frame'),b=s.bitmaps[id],d=b.draws.find(d=>d.op===4),x=b.window.x+8+d.x,y=b.window.y+70+d.y;
+ const s=await until(s=>s.bitmaps[id]?.consistent&&s.bitmaps[id].draws.some(d=>d.op===4),'committed bitmap frame'),b=s.bitmaps[id],d=b.draws.find(d=>d.op===4),x=b.window.x+8+d.x,y=b.window.y+30+d.y;
  const want=[];for(let row=0;row<d.h;row++)for(let col=0;col<d.w;col++)want.push(...rgba(b.pixels[((d.color>>>16)+row)*b.width+(d.color&65535)+col]));
  let got;for(let end=Date.now()+20000;Date.now()<end;){got=await h.page().evaluate(({x,y,w,ht})=>{const src=document.querySelector('#canvas'),c=document.createElement('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d');g.drawImage(src,0,0);return Array.from(g.getImageData(x,y,w,ht).data);},{x,y,w:d.w,ht:d.h});if(got.length===want.length&&got.every((v,i)=>i%4===3?v===want[i]:Math.abs(v-want[i])<=1))return;await h.page().waitForTimeout(100);}assert.deepEqual(got,want,'actual visible bitmap pixels');
 }
@@ -57,7 +58,7 @@ async function paint(){
  const inverted=sample.map(v=>v^65535),flipped=inverted.slice();for(let y=0;y<48;y++)for(let x=0;x<64;x++)flipped[y*64+x]=inverted[y*64+63-x];
  await edited('i',inverted);await edited('h',flipped);await edited('u',inverted);await edited('r',sample);
  await h.key('p');await until(s=>(image(s,0)?.[15]&2)!==0,'paint mode');let s=last,w=s.bitmaps[0].window;
- await h.point(w.x+8+26,w.y+70+98);await h.button(1);await h.button(0);
+ await h.point(w.x+8+26,w.y+30+98);await h.button(1);await h.button(0);
  const painted=sample.slice();for(let y=9;y<=11;y++)for(let x=9;x<=11;x++)painted[y*64+x]=0xf81f;
  await until(s=>accepted(s)&&image(s,0)[8]===hash(painted)&&!(image(s,0)[15]&4),'bounded real mouse brush');assert.deepEqual(last.bitmaps[0].pixels,Array.from(painted));await rendered();await edited('u',sample);
  // Wrong-format read must preserve source, undo and closed file handles.
@@ -69,7 +70,7 @@ async function paint(){
  s=last;const peer={handle:s.bitmaps[0].handle,token:s.bitmaps[0].token};await h.click(s.gui.width-188,15);await until(s=>s.expanded.slots[1].state===2,'DOS 2');await h.key('CTRL+E');await until(s=>s.expanded.slots[1].state===0,'End shell');
  await run(1,`KGBITBAD.EXE ${peer.handle} ${peer.token}`);
  s=await until(s=>stats(s,1)?.[0]===0x3142474b&&stats(s,1)[2]===1&&s.bitmaps[1]?.consistent&&s.bitmaps[1].draws.some(d=>d.op===4&&d.x===-2&&d.y===-1),'actual CPL3 bitmap boundary probes');assert.equal(stats(s,1)[6],25);assert.equal(stats(s,1)[12],0);assert.equal(s.bitmaps[0].hash,hash(sample));
- const p=s.bitmaps[1],cx=p.window.x+8,cy=p.window.y+70;
+ const p=s.bitmaps[1],cx=p.window.x+8,cy=p.window.y+30;
  const background=rgba(0x334455>>19<<11|(0x334455>>10&63)<<5|(0x334455>>3&31)),expected=[...rgba(0xf81f),...background,...background,...background];let got;
  for(let end=Date.now()+20000;Date.now()<end;){got=await h.page().evaluate(({cx,cy})=>{const src=document.querySelector('#canvas'),c=document.createElement('canvas');c.width=src.width;c.height=src.height;const g=c.getContext('2d');g.drawImage(src,0,0);return Array.from(g.getImageData(cx,cy,2,2).data);},{cx,cy});if(got.every((v,i)=>i%4===3?v===expected[i]:Math.abs(v-expected[i])<=1))break;await h.page().waitForTimeout(100);}
  assert(got.every((v,i)=>i%4===3?v===expected[i]:Math.abs(v-expected[i])<=1),'one-pixel clipping and adjacent background');

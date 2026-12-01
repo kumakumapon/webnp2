@@ -5,9 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { listCases } from './plan.mjs';
 test('keeps every E2E verifier, with the three long groups split into one case each', () => {
   const cases = listCases();
-  assert.equal(cases.length, 132);
+  assert.equal(cases.length, 134);
   assert.deepEqual(cases.find(item => item.id === 'browser').directories, ['test-results/dos2']);
-  assert.equal(new Set(cases.map(item => item.id)).size, 132);
+  assert.equal(new Set(cases.map(item => item.id)).size, 134);
   for (const item of cases) {
     assert.ok(item.timeout > 0 && item.timeout <= 60);
     for (const { argv } of item.commands) {
@@ -31,6 +31,7 @@ test('keeps every E2E verifier, with the three long groups split into one case e
       ['recovery-interop', 'verify-kgui32-recovery-interop'], ['hdd-workspace', 'verify-kgui32-hdd-workspace'],
       ['kgui32-standard', 'verify-kgui32-standard'], ['workspace-shell', 'verify-kgui32-workspace-shell'],
       ['dynamic', 'verify-kgui32-dynamic'], ['window-compositor', 'verify-kgui32-window-compositor'],
+      ['document-input', 'verify-kgui32-document-input'],
     ]) {
       const item = cases.find(entry => entry.id === `${id}-${video}`);
       assert.deepEqual(item.commands.map(command => command.argv[0]), [`scripts/${script}.mjs`], id);

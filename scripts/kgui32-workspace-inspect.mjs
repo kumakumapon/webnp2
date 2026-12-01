@@ -44,8 +44,8 @@ export async function inspectWorkspace(page){
  const primaryCanvases = legacy.map((canvas, id) => {
   const root = layers?.primary[id];
   if (!root) return canvas;
-  const b = root.bounds, origin = {x:b.x+8,y:b.y+70};
-  if (root.frame?.bytes) return layerCanvas(root.frame.commands,b.w-16,b.h-104,origin);
+  const b = root.bounds, origin = {x:b.x+8,y:b.y+30};
+  if (root.frame?.bytes) return layerCanvas(root.frame.commands,b.w-16,b.h-64,origin);
   return {...canvas, origin};
  });
  const canvases = primaryCanvases.map((canvas, id) => {

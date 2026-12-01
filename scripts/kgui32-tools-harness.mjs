@@ -1,3 +1,4 @@
+import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // Test client only: no HTTP server or preview process is started here.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -77,8 +78,8 @@ export async function toolsHarness(base,output,video,options={}){
   await focusTaskbar(id);
   return until(s=>s.gui.app.active===id+2,'active '+id);
  }
- function origin(s,id){const b=s.layers?.primary[id]?.bounds;if(b)return {x:b.x,y:b.y};const c=s.primaryCanvases[id]??s.canvases[id];return {x:id?s.gui.width-c.width-32:16,y:id?Math.max(40,s.gui.height-c.height-144):40};}
- function canvasOrigin(s,id){const p=s.canvases[id]?.origin;if(p)return p;const o=origin(s,id);return {x:o.x+8,y:o.y+70};}
+ function origin(s,id){const b=s.layers?.primary[id]?.bounds;if(b)return {x:b.x,y:b.y};const c=s.primaryCanvases[id]??s.canvases[id];return {x:id?s.gui.width-c.width-32:16,y:id?Math.max(40,s.gui.height-c.height-104):40};}
+ function canvasOrigin(s,id){const p=s.canvases[id]?.origin;if(p)return p;const o=origin(s,id);return {x:o.x+8,y:o.y+30};}
  async function control(id,code){
   await focus(id);const s=await until(s=>s.canvases[id]?.buttons.some(b=>b.id===code),'control '+code);
   const b=s.canvases[id].buttons.find(b=>b.id===code),o=canvasOrigin(s,id);
@@ -121,7 +122,7 @@ export async function toolsHarness(base,output,video,options={}){
  async function setText(id,value){await focus(id);await key('CTRL+A');await until(s=>s.editors[id]?.anchor===0&&s.editors[id]?.cursor===s.editors[id]?.bytes,'selection');let prefix='';for(const c of value){await type(c==='\n'?'\r':c);prefix+=c;await until(s=>s.editors[id]?.bytes===prefix.length&&s.editors[id]?.hash===fnv(prefix),'typed '+prefix.length+'/'+value.length);}}
  async function open(id,name){await focus(id);await key('CTRL+O');await until(s=>s.editors[id]?.mode===1,'Open dialog');await type(name);await key('TAB');await key('ENTER');return until(s=>s.editors[id]?.mode===0&&!s.editors[id].dirty,'Open '+name);}
  async function save(id,raw){await focus(id);await key('CTRL+S');return until(s=>s.editors[id]?.mode===0&&!s.editors[id].dirty&&s.editors[id].hash===fnv(raw.toString().replaceAll('\r','')),'Saved');}
- async function end(id){await focus(id);const s=await inspect(),o=origin(s,id);await click(o.x+230,o.y+48);return until(s=>s.cpu.views[id].state===0,'End '+id);}
+ async function end(id){await focus(id);const s=await inspect(),o=origin(s,id);await endGraphicalTask(click,s.layers?.primary[id]?.bounds??{...o,h:s.primaryCanvases[id].height+64});return until(s=>s.cpu.views[id].state===0,'End '+id);}
  async function run(id,command){await focus(id);const generation=(await inspect()).cpu.views[id].generation;await enterCommand(command);return until(s=>s.cpu.views[id].generation>generation,'Run '+command);}
  async function disk(slot){if(slot==='fd1')return Buffer.from((await page.evaluate(()=>window.np2debug.np2.exportDiskBase64('fd1'))).base64,'base64');const wait=page.waitForEvent('download');await page.evaluate(()=>window.np2debug.np2.exportDisk('hdd'));return readFile(await(await wait).path());}
  async function exit(vector, {discardImages=false}={}){
@@ -141,7 +142,7 @@ export async function toolsHarness(base,output,video,options={}){
   const s=await until(s=>guiCleanupPublished(s.gui)&&s.gui.state===3,'DOS and complete cleanup');assert.equal(s.bridge.ready,0);assert.equal(s.bridge.arena,0);assert.equal(s.bridge.currentVector,s.bridge.oldVector);assert.equal(s.gui.cpu.freeBefore,s.gui.cpu.freeAfter);assert.equal(s.gui.cpu.largestBefore,s.gui.cpu.largestAfter);assert.equal(s.gui.cpu.handle,0);assert.equal(s.gui.cpu.tablesCleared,1);assert.equal(s.gui.dosBefore,s.gui.dosAfter);assert(s.cpu.views.every(v=>v.state===0));assert.equal(await page.evaluate(()=>window.np2debug.np2.readMemoryBase64(0x24*4,4).base64),vector);assert.deepEqual(errors,[]);return s;}
  async function unchangedFd(){if(fdBefore===null){const mounted=await page.evaluate(()=>window.np2debug.np2.getMountedImages());assert(!mounted.some(m=>m.slot==='fd1'||m.slot==='fd2'),'No FD is attached to the HDD-only boot');}else assert.equal(sha(await disk('fd1')),sha(fdBefore));}
  async function shot(name){for(let i=0;i<2;i++){const s=await inspect();await point(s.gui.app.mx===10?12:10,s.gui.height-48);await until(t=>t.gui.app.frames>s.gui.app.frames&&t.gui.app.heartbeat>=s.gui.app.heartbeat+2,'compose');}await page.screenshot({path:join(output,name)});}
- async function dragToMaximum(id){await focus(id);const s=await inspect(),o=origin(s,id),c=s.canvases[id];await point(o.x+c.width+8,o.y+c.height+96);await button(1);await point(s.gui.width-8,s.gui.height-48);await button(0);return until(t=>t.canvases[id]?.width>c.width||t.canvases[id]?.height>c.height,'Expanded Editor');}
+ async function dragToMaximum(id){await focus(id);const s=await inspect(),o=origin(s,id),c=s.canvases[id];await point(o.x+c.width+8,o.y+c.height+56);await button(1);await point(s.gui.width-8,s.gui.height-48);await button(0);return until(t=>t.canvases[id]?.width>c.width||t.canvases[id]?.height>c.height,'Expanded Editor');}
  function pass(name){results.push(name);console.log('PASS',name);}
  async function finish(){await writeFile(join(output,'verification.json'),JSON.stringify({video,source:manifest.source_commit,results},null,2)+'\n');}
  async function fail(e){const raw=await page?.evaluate(()=>({registers:window.np2debug.np2.dbgReadRegs(),conventionalBase:0x10000,conventional:window.np2debug.np2.readMemoryBase64(0x10000,0x90000).base64})).catch(()=>null);await writeFile(join(output,'failure.json'),JSON.stringify({error:String(e),last:await inspect().catch(()=>last),results,raw},null,2)+'\n');await page?.screenshot({path:join(output,'failure.png')}).catch(()=>{});}
