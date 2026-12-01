@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {toolsHarness,sha,fnv} from './kgui32-tools-harness.mjs';
 import {inspectProcess} from './process32-inspect.mjs';
 import {inspectExpanded} from './kgui32-expanded-inspect.mjs';
+import {sampleGuiSurface} from './kgui32-live-surface.mjs';
 import {inspectBitmaps} from './kgui32-bitmap-inspect.mjs';
 export {sha,fnv};
 export async function practicalHarness(base,output,video,options={}){
@@ -59,14 +60,14 @@ export async function practicalHarness(base,output,video,options={}){
   throw Error(label+' '+JSON.stringify({error,slots:snapshot?.expanded.slots.map(s=>({id:s.id,state:s.state,pm:s.pm})),native:snapshot?.native}));
  }
  const until=(f,label,timeout=120000)=>poll(inspect,f,label,timeout);
- async function observeControl(broker=false){
-  const expanded=await inspectExpanded(h.page(),{compact:true});
+ async function observeControl({broker=false,clients=false}={}){
+  const expanded=await inspectExpanded(h.page(),{compact:true,clients});
   if(!expanded)return null;
   const native=broker?await inspectBroker():null;
   return broker&&!native?null:{expanded,gui:expanded.gui,native};
  }
  const untilSlot=(f,label,timeout=120000)=>poll(()=>observeControl(),f,label,timeout);
- const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl(true),f,label,timeout);
+ const untilIo=(f,label,timeout=120000)=>poll(()=>observeControl({broker:true}),f,label,timeout);
  async function observeProcess(){
   const expanded=await inspectExpanded(h.page(),{compact:true,screens:true});
   if(!expanded)return null;
@@ -83,8 +84,13 @@ export async function practicalHarness(base,output,video,options={}){
  }
  async function end(id){
   await focus(id);
-  const s=await until(s=>s.bitmaps?.[id]?.window&&s.expanded.bridge,'End slot ready');
-  await endWindowTask(h.click,s.bitmaps[id].window,s.expanded,id);
+  const s=await poll(()=>observeControl({clients:true}),s=>s.expanded.bridge?.ready,'End slot ready',120000);
+  const geometry={address:s.gui.address,cookie:s.gui.cookie,manager:s.expanded.address,capacity:s.expanded.capacity,id};
+  const hit=await h.page().waitForFunction(sampleGuiSurface,geometry,{timeout:120000});
+  let bounds;
+  try { bounds=(await hit.jsonValue()).window; }
+  finally { await hit.dispose(); }
+  await endWindowTask(h.click,bounds,s.expanded,id);
   return untilSlot(s=>s.expanded.slots[id].state===0,'End '+id);
  }
  async function run(id,command){

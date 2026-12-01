@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { inspectGUI } from './kgui32-inspect.mjs';
 import { inspectClients } from './kgui32-client-inspect.mjs';
+import { inspectWorkspace } from './kgui32-workspace-inspect.mjs';
 
 const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/kgui32-start', video = 'pegc'] =
   process.argv.slice(2);
@@ -29,20 +30,20 @@ async function waitForState(inspect, condition, label, timeout) {
 }
 
 // The Calculator publishes a client frame before the guest compositor renders it.
-async function renderedDigit(page, previous) {
-  const handle = await page.waitForFunction(previous => {
+async function renderedDigit(page, display, previous) {
+  const handle = await page.waitForFunction(({ x, y, previous }) => {
     const crop = document.createElement('canvas');
     crop.width = 8;
     crop.height = 16;
     const context = crop.getContext('2d');
-    context.drawImage(document.querySelector('#canvas'), 40, 123, 8, 16, 0, 0, 8, 16);
+    context.drawImage(document.querySelector('#canvas'), x, y, 8, 16, 0, 0, 8, 16);
     const rgba = context.getImageData(0, 0, 8, 16).data;
     const light = rgba.some((value, i) => i % 4 !== 3 && value >= 240);
     const dark = rgba.some((value, i) => i % 4 !== 3 && value < 100);
     if (!light || !dark) return false;
     const frame = crop.toDataURL();
     return frame !== previous && frame;
-  }, previous, { polling: 200, timeout: 15_000 });
+  }, { ...display, previous }, { polling: 200, timeout: 15_000 });
   try {
     return await handle.jsonValue();
   } finally {
@@ -112,10 +113,18 @@ async function verifyBoot({ slot, image, viewport, lang, orientation }) {
       if (state?.gui.app?.active === 2 && state.apps[0]?.magic === 0x3243474b) return state.apps[0];
     };
     await waitForState(calculator, app => app.frames > 0, 'opening Calculator by touch', 30_000);
-    const zero = await renderedDigit(page, null);
-    await tap(70, 164);
+    const state = await waitForState(() => inspectWorkspace(page), s => {
+      const frame = s.primaryCanvases[0];
+      return frame?.origin && frame.draws.some(d => d.text === '0') && frame.buttons.some(b => b.id === 55);
+    }, 'Calculator publishes its digit and buttons', 30_000);
+    const frame = state.primaryCanvases[0];
+    const digit = frame.draws.find(d => d.text === '0');
+    const display = { x: frame.origin.x + digit.x, y: frame.origin.y + digit.y };
+    const seven = frame.buttons.find(b => b.id === 55);
+    const zero = await renderedDigit(page, display, null);
+    await tap(frame.origin.x + seven.x + seven.w / 2, frame.origin.y + seven.y + seven.h / 2);
     await waitForState(calculator, app => app.value === 7 && app.frames > 1, 'entering 7 by touch', 30_000);
-    await renderedDigit(page, zero);
+    await renderedDigit(page, display, zero);
     await page.screenshot({ path: join(output, `${orientation}-calculator.png`) });
     assert.deepEqual(errors, []);
     console.log(`PASS ${video} ${slot}: ${orientation} phone boot and Calculator touch input`);
