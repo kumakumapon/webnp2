@@ -1,5 +1,7 @@
+import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // Run the shell, media operations and shared picker in the packaged PC-98 guest.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { toolsHarness } from './kgui32-tools-harness.mjs';
 import { assertHddProtected, inspectHdd, withHddFile } from './kgui32-hdd-fat.mjs';
@@ -53,7 +55,7 @@ async function choose(name) {
     assert.ok(down, `A scroll button is available for ${name}`);
     let first = draws.find(draw => draw.y === 66).text;
     for (let i = 0; !row && i < 8; i++) {
-      await tap(o.x + 8 + width - 18, o.y + 70 + down.y + 8);
+      await tap(o.x + 8 + width - 18, o.y + 30 + down.y + 8);
       const frame = await h.until(s => s.canvases[0]?.draws.some(draw =>
         draw.y === 66 && draw.text !== first), `List scrolled for ${name}`);
       row = findRow(frame);
@@ -61,7 +63,7 @@ async function choose(name) {
     }
   }
   assert.ok(row, name + ' row is reachable by scrolling');
-  await h.click(o.x + 24, o.y + 70 + row.y + 8);
+  await h.click(o.x + 24, o.y + 30 + row.y + 8);
 }
 async function operation(id, value, result) {
   await button(id);
@@ -82,6 +84,30 @@ async function renderedCrop(x, y, width, height, previous = null) {
   }, { x, y, width, height, previous }, { polling: 120, timeout: 20_000 });
   try { return await handle.jsonValue(); }
   finally { await handle.dispose(); }
+}
+
+async function disabledContrast(origin, button) {
+  const colors = await h.page().evaluate(({ x, y, w }) => {
+    const source = document.querySelector('#canvas');
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = 16;
+    const context = canvas.getContext('2d');
+    context.drawImage(source, x, y, w, 16, 0, 0, w, 16);
+    const pixels = context.getImageData(0, 0, w, 16).data;
+    const counts = new Map();
+    for (let i = 0; i < pixels.length; i += 4) {
+      const color = pixels[i] << 16 | pixels[i+1] << 8 | pixels[i+2];
+      counts.set(color, (counts.get(color) ?? 0) + 1);
+    }
+    return [...counts].sort((a,b) => b[1] - a[1]).slice(0,2);
+  }, {x:origin.x + button.x + 5, y:origin.y + button.y + Math.floor((button.h-16)/2), w:button.w - 10});
+  assert(colors.length === 2 && colors[1][1] >= 32, 'The disabled label has visible glyphs');
+  const luminance = color => [16,8,0].map(shift => ((color >>> shift) & 255) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, i) => sum + value * [0.2126,0.7152,0.0722][i],0);
+  const [low, high] = colors.map(([color]) => luminance(color)).sort((a,b) => a-b);
+  return (high + 0.05) / (low + 0.05);
 }
 
 const menuCaption = previous => renderedCrop(16, 39, 128, 16, previous);
@@ -196,6 +222,21 @@ async function preferences() {
   await renderedCrop(x, y, 12, 3, classic);
   await h.until(s => s.canvases[0]?.buttons.some(control =>
     control.id === 523 && Array.from(control.text).some(ch => ch.charCodeAt(0) > 127)), 'Japanese applied live');
+  const bounds = await windowRect(0);
+  const titleX = bounds.x + Math.floor(bounds.w / 2);
+  const contrast = await renderedCrop(titleX, bounds.y + 12, 8, 4);
+  await button(524);
+  const pending = await h.until(s => s.canvases[0]?.controls.includes(526), 'Dark theme ready to apply');
+  const apply = pending.canvases[0].buttons.find(button => button.id === 526);
+  const origin = h.canvasOrigin(pending, 0);
+  await button(526);
+  await h.until(s => !s.canvases[0]?.controls.includes(526), 'Apply becomes disabled');
+  await h.point(bounds.x+10, bounds.y+10);
+  await renderedCrop(titleX, bounds.y + 12, 8, 4, contrast);
+  const contrastRatio = await disabledContrast(origin, apply);
+  assert(contrastRatio >= 4.5, 'Disabled text contrast is ' + contrastRatio.toFixed(2));
+  await h.page().screenshot({path:join(output,'dark-theme.png')});
+  h.pass('Dark title and disabled text with contrast ' + contrastRatio.toFixed(2) + ' to one');
   await button(527);
   await button(519);
   await h.until(s => s.cpu.views[0].state === 0, 'Settings closed');
@@ -237,7 +278,7 @@ try {
   await find('calc');
   await owned('KGCALC.EXE');
   assert.deepEqual(await windowRect(0, moved), moved);
-  await h.click(moved.x + 232, moved.y + 48);
+  await endGraphicalTask(h.click,moved);
   await h.until(s => s.cpu.views[0].state === 0, 'Calculator ended');
   await files();
   await imagePicker();
@@ -251,7 +292,7 @@ try {
   assert.equal(fat.entries.get('WORK/COPYBOX').attr & 6, 6);
   assert.equal(fat.files.get('WORK/PICKED.BMP').subarray(0, 2).toString(), 'BM');
   const pref = fat.files.get('WORK/KGUIPREF.DAT');
-  assert.deepEqual([pref.readUInt32LE(8), pref.readUInt32LE(12), pref.readUInt32LE(16)], [1, 1, 2]);
+  assert.deepEqual([pref.readUInt32LE(8), pref.readUInt32LE(12), pref.readUInt32LE(16)], [1, 2, 2]);
   assert.ok(![...fat.entries.keys()].some(name => name.endsWith('.TMP')));
   await h.closeContext();
 

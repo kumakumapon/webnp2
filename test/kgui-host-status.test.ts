@@ -40,6 +40,24 @@ describe('KGUI32 host status mailbox', () => {
     expect(g.ram[address + 253]).toBe(0);
   });
 
+  it('requires guest opt-in and bounds queued wheel input on slow guests', () => {
+    const g = guest(), address = 0x30000;
+    const driver = g.install(address, 7);
+    g.status.sync(false, 0);
+    expect(g.status.gesture(1)).toBe(false);
+    driver.setUint8(254, 0x80);
+    expect(g.status.gesture(-3)).toBe(true);
+    expect(driver.getUint8(255)).toBe(125);
+    g.status.gesture(-200);
+    expect(driver.getUint8(255)).toBe(65);
+    driver.setUint8(254, 0x80 | 65);
+    g.status.gesture(1);
+    expect(driver.getUint8(255)).toBe(66);
+    driver.setUint16(14, 0, true);
+    expect(g.status.gesture(1)).toBe(false);
+    expect(driver.getUint8(255)).toBe(66);
+  });
+
   it('ignores old, stopped and ambiguous records and follows a new session', () => {
     const g = guest(), old = 0x30000, next = 0x50000, other = 0x70000;
     g.install(old, 20, false);

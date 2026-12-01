@@ -11,6 +11,8 @@ const end = 0xa0000;
 const size = 256;
 const volumeOffset = 252;
 const absoluteOffset = 253;
+const wheelAckOffset = 254;
+const wheelWriteOffset = 255;
 const signature = new TextEncoder().encode('KG32DRV1');
 
 function identify(view: DataView, offset: number, address: number): number {
@@ -75,6 +77,31 @@ export class KguiHostStatus {
     }
   }
 
+  // Each side writes its own byte. Up to 63 signed detents can remain
+  // pending across a paused or slow guest without wrapping direction.
+  gesture(steps = 0): boolean {
+    if (!this.address) return false;
+    try {
+      const view = dataView(this.memory.read(this.address, size));
+      if (identify(view, 0, this.address) !== this.cookie) {
+        this.address = this.cookie = 0;
+        return false;
+      }
+      const ack = view.getUint8(wheelAckOffset);
+      if (!(ack & 0x80)) return false;
+      if (steps) {
+        const current = view.getUint8(wheelWriteOffset);
+        const pending = ((current - ack + 64) & 127) - 64;
+        const total = Math.max(-63, Math.min(63, pending + steps));
+        this.memory.write(this.address + wheelWriteOffset, Uint8Array.of((ack + total) & 127));
+      }
+      return true;
+    } catch {
+      this.address = this.cookie = 0;
+      return false;
+    }
+  }
+
   setAbsolute(enabled: boolean, now: number): void {
     this.absoluteUntil = enabled ? now + 250 : 0;
     if (!this.address) this.sync(isAudioMuted(), now);
@@ -103,6 +130,7 @@ export class KguiHostStatus {
 }
 
 const kguiStatus = new KguiHostStatus({ read: coreReadMemory, write: coreWriteMemory });
+export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }
 export function syncKguiHostStatus(now: number): void {
   kguiStatus.sync(isAudioMuted(), now);
 }

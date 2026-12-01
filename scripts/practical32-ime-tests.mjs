@@ -16,7 +16,7 @@ export async function imeTests(p){
  async function convert(id,roman,text){await p.appType(id,roman);await p.appKey(id,'SPACE');await until(s=>ime(s,id)?.selecting===1,'Editor candidates '+roman);await p.appKey(id,'ENTER');const bytes=sjis(text);return until(s=>samples(s,id)[4]===bytes.length&&samples(s,id)[5]===fnv(bytes)&&s.appRaw[id]?.[0]===0x3345474b,'Editor committed '+text);}
  async function pixels(id,text){
   await p.focus(id);await h.shot('common-ime-glyphs.png');const s=await p.inspect(),r=s.bitmaps[id].window,glyphs=sjisUnits(sjis(text)).map(c=>cgGlyph(font,c)),width=sjis(text).length*8;
-  const got=await h.page().evaluate(({x,y,w})=>{const source=document.querySelector('#canvas'),out=document.createElement('canvas');out.width=source.width;out.height=source.height;const g=out.getContext('2d');g.drawImage(source,0,0);return Array.from(g.getImageData(x,y,w,16).data);},{x:r.x+16,y:r.y+110,w:width});
+  const got=await h.page().evaluate(({x,y,w})=>{const source=document.querySelector('#canvas'),out=document.createElement('canvas');out.width=source.width;out.height=source.height;const g=out.getContext('2d');g.drawImage(source,0,0);return Array.from(g.getImageData(x,y,w,16).data);},{x:r.x+16,y:r.y+70,w:width});
   let at=0;for(const glyph of glyphs){for(let y=0;y<16;y++)for(let x=0;x<glyph.columns*8;x++){const offset=(y*width+at+x)*4,ink=got[offset]<245||got[offset+1]<245||got[offset+2]<245;assert.equal(ink,!!(glyph.bits[Math.floor(x/8)*16+y]&(128>>(x%8))),'real committed CG-ROM pixel');}at+=glyph.columns*8;}
  }
  const vector=await h.bootHdd();await p.launch('words');await add(0,'kuma','gazou');await p.control(0,103);await until(s=>samples(s)[6]===0&&samples(s)[9]===0,'explicit USERIME.DIC save');

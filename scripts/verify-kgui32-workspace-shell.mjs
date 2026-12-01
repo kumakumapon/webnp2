@@ -229,7 +229,7 @@ async function clipboardAndPins() {
   await owned('KGCLOCK.EXE');
   const clock = await text('PC-98 / DOS wall clock');
   const {width, height} = clock.canvases[0];
-  const rect = await waitForWindow(0, {w: width + 16, h: height + 104});
+  const rect = await waitForWindow(0, {w: width + 16, h: height + 64});
   await h.chord('GRPH', 'LEFT');
   await waitForWindow(0, {x: 8});
   await h.chord('GRPH', 'DOWN');

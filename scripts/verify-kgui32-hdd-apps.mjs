@@ -1,3 +1,4 @@
+import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // Real CPL3 Editor + DOS broker + PC-98 block driver; inspect exported FAT bytes.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -50,7 +51,7 @@ for(const name of distribution.relocated){assert(!fdFat.files.has(name),name+' a
 async function end(id){
  const s=await inspect();await click(330+146*id,s.gui.height-16);
  // Editor owns Ctrl+E (end of line); use the desktop's explicit End button.
- if(s.editors[id]){const c=s.canvases[id],x=id?s.gui.width-c.width-32:16,y=id?Math.max(40,s.gui.height-c.height-144):40;await click(x+230,y+48);}
+ if(s.editors[id])await endGraphicalTask(click,s.layers.primary[id].bounds);
  else await key('CTRL+E');
  return until(s=>s.cpu.views[id].state===0,'end slot '+id);
 }

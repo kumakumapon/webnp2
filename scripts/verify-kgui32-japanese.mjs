@@ -26,7 +26,7 @@ async function pixels(id,x,y,codes){
   const source=document.querySelector('#canvas');if(source.width!==screenWidth)throw Error('native canvas width');
   const c=document.createElement('canvas');c.width=source.width;c.height=source.height;const g=c.getContext('2d');g.drawImage(source,0,0);
   return Array.from(g.getImageData(x,y,w,16).data);
- },{x:o.x+8+x,y:o.y+70+y,w:width,screenWidth:s.gui.width});
+ },{x:o.x+8+x,y:o.y+30+y,w:width,screenWidth:s.gui.width});
  let at=0;
  for(const g of expected){for(let row=0;row<16;row++)for(let col=0;col<g.columns*8;col++){
   const p=(row*width+at+col)*4,ink=rgba[p]<245||rgba[p+1]<245||rgba[p+2]<245;
@@ -67,7 +67,7 @@ async function textSuite(){
  await h.until(s=>texts(s,1).includes('Not found'),'ASCII-valued Japanese trail is not a match');await h.control(1,843);await doc(1,plain);
  await h.key('CTRL+A');await h.key('CTRL+C');await h.end(0);await h.launchEditor(0);await h.key('CTRL+V');s=await doc(0,plain);
  assert.equal(s.editors[0].dirty,1);assert.notEqual(s.cpu.views[0].cr3,s.cpu.views[1].cr3);assert.notEqual(s.cpu.views[0].physical,s.cpu.views[1].physical);
- const o=h.origin(s,0);await h.click(o.x+8+8+12,o.y+70+44);await h.until(s=>s.editors[0]?.cursor===0&&s.editors[0].anchor===0,'Hit in second glyph half snaps to start');
+ const o=h.origin(s,0);await h.click(o.x+8+8+12,o.y+30+44);await h.until(s=>s.editors[0]?.cursor===0&&s.editors[0].anchor===0,'Hit in second glyph half snaps to start');
  await h.chord('SHIFT','RIGHT');await h.key('BS');await doc(0,plain.subarray(2));await h.key('CTRL+Z');await doc(0,plain);await h.key('CTRL+Y');await doc(0,plain.subarray(2));await h.key('CTRL+Z');await doc(0,plain);
  assert.equal((await h.inspect()).editors[1].hash,fnv(plain));
  h.pass('Whole-character hit/Shift/delete/history, Japanese Find paste, no trail-byte false match and independent clipboard consumers');

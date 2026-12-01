@@ -40,7 +40,7 @@ async function expectPixels(points, expected, compare = matches) {
   assert.fail(`Canvas pixel comparison failed (observed ${JSON.stringify(actual)}, reference ${JSON.stringify(expected)})`);
 }
 function patternPoints(bounds, primary) {
-  return rootPixels.map(({x,y}) => ({x:bounds.x+(primary?8:4)+x,y:bounds.y+(primary?70:30)+y}));
+  return rootPixels.map(({x,y}) => ({x:bounds.x+(primary?8:4)+x,y:bounds.y+30+y}));
 }
 async function drag(x, y, dx, dy) {
   await h.point(x, y); await h.button(1); await h.point(x + dx, y + dy); await h.button(0);
@@ -72,13 +72,16 @@ try {
   assert(parent.frame.bytes > 2048 && parent.frame.commands.length > 100);
   assert(parent.frame.commands.some(command => command.op === 7));
   assert(parent.frame.commands.some(command => command.op === 8));
-  assert(parent.frame.commands.some(command => command.op === 9));
+  for (const op of [9, 11, 12]) assert(parent.frame.commands.some(command => command.op === op));
   assert.notEqual(first, second);
   assert(s.layers.windows.every(w => w.owner === 0 && w.generation === parent.generation && w.token === s.bridge.tokens[0]));
   const blue = [rgba(0x3355cc), rgba(0x3355cc), rgba(0x3355cc), rgba(0xf4f4f4)];
   const red = [rgba(0xe63333), rgba(0xe63333), rgba(0xe63333), rgba(0xf4f4f4)];
   await h.point(10, s.gui.height - 48);
   await expectPixels(patternPoints(windowId(s, second).bounds, false), blue);
+  const top=windowId(s,second).bounds;
+  const shapes=[[182,86],[182,102],[182,118],[232,86],[246,94]].map(([x,y])=>({x:top.x+4+x,y:top.y+30+y}));
+  await expectPixels(shapes,[0xff0000,0x7f007f,0x0000ff,0xf4f4f4,0x3355cc].map(rgba));
   await h.shot('secondary-windows.png');
 
   const beforeMove = windowId(s, second), priorHits = s.layers.cache.hits;

@@ -1,5 +1,6 @@
 // Actions-only acceptance: real single-finger Canvas taps, never RAM writes.
 import assert from 'node:assert/strict';
+import {endWindowTask} from './kgui32-task-controls.mjs';
 import {fnv} from './practical32-harness.mjs';
 import {assertOnlyWindowLayoutChanged} from './kgui32-hdd-fat.mjs';
 import {shellInput} from './process32-tests.mjs';
@@ -39,7 +40,7 @@ export async function menuTests(p,video){
    s=await until(s=>s.gui.app.active===id+2,'touch taskbar slot '+id);
   }
   const frame=s.bitmaps[id].window;
-  await tap(frame.x+230,frame.y+48);
+  await endWindowTask(tap,frame,s.expanded,id);
   await until(s=>s.expanded.slots[id].state===0,'touch End '+id);
  }
  await welcome(130,192);await until(s=>samples(s)[0]===0x3243474b&&samples(s)[2]>0,'real calculator from mobile launcher');
@@ -68,13 +69,17 @@ export async function menuTests(p,video){
  await choose(0,5);await until(s=>s.expanded.slots[0].state===0,'calculator menu close');
  await welcome(130,266);await until(s=>samples(s)[0]===0x3345474b&&samples(s)[2]>0,'touch Editor launcher');
  await p.appType(0,'menu memo');let s=await until(s=>samples(s)[4]===9&&samples(s)[5]===fnv('menu memo'),'all actual text bytes acknowledged');const hash=samples(s)[5];assert.equal(samples(s)[8],1);
- const r=s.bitmaps[0].window;await tap(r.x+17,r.y+118);await until(s=>samples(s)[6]===0&&samples(s)[7]===0,'touch selection start');await choose(0,'Selection mode');await tap(r.x+49,r.y+118);await until(s=>samples(s)[6]===4&&samples(s)[7]===0&&samples(s)[5]===hash,'selection mode uses a tapped endpoint');await choose(0,'Selection mode');
+ const r=s.bitmaps[0].window;await tap(r.x+17,r.y+78);await until(s=>samples(s)[6]===0&&samples(s)[7]===0,'touch selection start');await choose(0,'Selection mode');await tap(r.x+49,r.y+78);await until(s=>samples(s)[6]===4&&samples(s)[7]===0&&samples(s)[5]===hash,'selection mode uses a tapped endpoint');await choose(0,'Selection mode');
  await choose(0,'Select all');await until(s=>samples(s)[6]!==samples(s)[7],'touch select all');
  await choose(0,'Copy');await until(s=>!draws(s,0).some(d=>d.handle===BACK),'touch copy');
  await choose(0,'Use CRLF');await until(s=>draws(s,0).some(d=>d.text?.includes('CRLF')),'touch CRLF');
  await choose(0,'Find');await until(s=>samples(s)[9]===5,'touch find dialog');
- await open(0);s=await until(s=>draws(s,0).some(d=>d.handle===BACK)&&!draws(s,0).some(d=>d.handle>=ITEM&&d.handle<ITEM+24),'modal menu has no executable commands');assert.equal(samples(s)[5],hash);
- await control(0,BACK);await until(s=>draws(s,0).some(d=>d.handle===843),'return to original find dialog');await control(0,843);await until(s=>samples(s)[9]===0,'cancel find');
+ const dialog=await h.until(s=>s.canvases[0]?.window&&s.canvases[0].controls.includes(843),'Find has its own modal window');
+ await tap(r.x+36,r.y+16);
+ await h.until(s=>s.gui.app.heartbeat>dialog.gui.app.heartbeat+3&&s.canvases[0]?.window===dialog.canvases[0].window&&
+  s.canvases[0].controls.includes(843)&&!s.primaryCanvases[0].controls.includes(BACK),'The parent menu stays blocked while Find is open');
+ assert.equal(samples(await p.inspect())[5],hash);
+ await control(0,843);await until(s=>samples(s)[9]===0,'cancel find');
  await choose(0,'Close');await until(s=>samples(s)[9]===2,'menu Close requires unsaved confirmation');assert.equal(samples(await p.inspect())[5],hash);await control(0,802);await until(s=>samples(s)[9]===0&&samples(s)[8]===1,'cancel close retains document');
  await choose(0,'Close');await until(s=>samples(s)[9]===2,'repeat explicit close');await control(0,801);await until(s=>s.expanded.slots[0].state===0,'explicit discard closes Editor');
  p.pass('Editor menu reaches selection/copy/EOL/find; modal sheet prevents commands; cancelled close preserves the exact dirty document');
@@ -93,7 +98,7 @@ export async function menuTests(p,video){
  p.pass('Files, Images and dictionary menus execute owned commands; invert/Undo restores every image pixel without saving');
  const monthDrawn=(s,month)=>draws(s,0).some(d=>d.text===String(month).replace(/(\d{4})(\d{2})/,'$1-$2'));
  function calendarLayout(s){
-  const frame=s.bitmaps[0].window,width=frame.w-16,height=frame.h-104;
+  const frame=s.bitmaps[0].window,width=frame.w-16,height=frame.h-64;
   return samples(s)[8]===width&&samples(s)[9]===height&&
    draws(s,0).some(d=>d.handle===113&&d.y===height-26);
  }

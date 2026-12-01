@@ -41,7 +41,7 @@ try{
  await click(48+70,64+128);s=await until(s=>live(s,0,0x3243474b),'graphical calculator');
  await type('6*7=');s=await until(s=>live(s,0,0x3243474b)&&s.apps[0].value===42,'calculator key result 42');
  await composed(2);
- const initial42=await glyphs(40,123);assert.ok(initial42.some((v,i)=>i%4!==3&&v<100),'calculator digits must be drawn');
+ const initial42=await glyphs(40,83);assert.ok(initial42.some((v,i)=>i%4!==3&&v<100),'calculator digits must be drawn');
  await key('F2');await until(s=>s.gui.app?.active===0,'launcher via F2');
  await click(48+220,64+128);s=await until(s=>live(s,1,0x324b474b),'graphical clock');
  const start=s.apps[1].seconds;s=await until(s=>live(s,0,0x3243474b)&&live(s,1,0x324b474b)&&s.apps[1].seconds!==start,'clock progresses beside calculator');
@@ -55,15 +55,15 @@ try{
  s=await until(s=>live(s,0,0x3243474b)&&live(s,1,0x324b474b),'busy launcher preserves both clients');assert.deepEqual(s.cpu.views.map(v=>v.generation),generations);assert.equal(s.apps[0].value,42);
  await click(330,height-16);await composed(2);
  const beforeClicks=s.apps[0].clicks,clockKeys=s.apps[1].keys;
- // Calculator canvas starts at (24,110); the SDK grid is 80 x 31 pixels.
- for(const [x,y] of [[70,288],[230,195],[310,195],[70,164],[230,257]])await click(x,y);
+ // Calculator canvas starts at (24,70); the SDK grid is 80 x 31 pixels.
+ for(const [x,y] of [[70,248],[230,155],[310,155],[70,124],[230,217]])await click(x,y);
  s=await until(s=>live(s,0,0x3243474b)&&s.apps[0].clicks>=beforeClicks+5&&s.apps[0].value===42,'calculator mouse result 42');
  assert.equal(s.apps[1].keys,clockKeys);assert.deepEqual(s.cpu.views.map(v=>v.generation),generations);
  const calcKeys=s.apps[0].keys;await click(480,height-16);await type('t');
  s=await until(s=>live(s,1,0x324b474b)&&s.apps[1].mode===1,'clock receives t rather than desktop diagnostic command');assert.equal(s.apps[0].keys,calcKeys);assert.equal(s.apps[0].value,42);
  snapshots.push({label:'mouse and keyboard isolation',...s});pass('SDK buttons are clicked in the guest compositor; keys and mouse target only the focused generation');
  // The closed/minimized client retains state and keeps executing.
- const cx=width-360-16,cy=height-272-40;
+ const cx=width-360-16,cy=height-232-40;
  await click(cx+360-40,cy+12);const hidden=s.apps[1].heartbeat;
  s=await until(s=>live(s,1,0x324b474b)&&s.apps[1].heartbeat>hidden&&s.gui.app.active!==3,'hidden clock continues');
  await click(480,height-16);await composed(3);await key('CTRL+P');
@@ -73,15 +73,15 @@ try{
  pass('minimized clock progresses; stopped clock preserves state while calculator works, and resume keeps its owner');
  // Resize calculator, receive an actual resize event and repaint its widgets.
  await click(330,height-16);await composed(2);
- await point(368,336);await button(1);await point(408,320);await button(0);await drain(20,height-48,2);
+ await point(368,296);await button(1);await point(408,280);await button(0);await drain(20,height-48,2);
  s=await until(s=>live(s,0,0x3243474b)&&s.apps[0].width===384&&s.apps[0].height===184,'client resize event and redraw');assert.equal(s.apps[0].value,64);
  await point(120,52);await button(1);await point(151,63);await button(0);await drain(20,height-48,2);
  await type('c6*7=');s=await until(s=>s.apps[0].value===42&&s.apps[0].error===0,'keys after graphical window move');
  await composed(2);
- assert.deepEqual(await glyphs(71,134),initial42,'resized and moved calculator must display the same 42 glyphs');
+ assert.deepEqual(await glyphs(71,94),initial42,'resized and moved calculator must display the same 42 glyphs');
  await page.screenshot({path:join(output,'resized-clients.png')});snapshots.push({label:'client resize and movement',...s});pass('graphical resize delivers new canvas dimensions; moved client retains calculator input and value');
  // Real invalid client requests cannot affect a peer's window.
- await click(cx+292,cy+188);s=await until(s=>s.cpu.views[1].state===0&&s.cpu.diagnostics[1].pm32.exitCode===0,'clock SDK Close button');assert.equal(s.gui.ready,1);assert.equal(s.apps[0].value,42);
+ await click(cx+292,cy+148);s=await until(s=>s.cpu.views[1].state===0&&s.cpu.diagnostics[1].pm32.exitCode===0,'clock SDK Close button');assert.equal(s.gui.ready,1);assert.equal(s.apps[0].value,42);
  await key('CTRL+L');await type('KGBAD.EXE '+s.apps[0].token+'\r');
  s=await until(s=>s.cpu.views[1].state===0&&s.resources.usage[1].program==='KGBAD.EXE'&&s.apps[1]?.magic===0x3242474b,'real user-mode negative requests');
  assert.equal(s.cpu.diagnostics[1].pm32.exitCode,0);assert.equal(s.apps[1].error,0);assert.equal(s.apps[1].value,14);assert.equal(s.apps[0].value,42);assert.equal(s.cpu.views[0].generation,generations[0]);
@@ -89,8 +89,10 @@ try{
  await key('CTRL+L');await type('KGCLOCK.EXE fault\r');
  s=await until(s=>s.cpu.views[1].state===4&&s.cpu.views[1].fault===14,'client write page fault');assert.equal(s.cpu.views[1].cr2,0x10000);assert.equal(s.cpu.diagnostics[1].pm32.handle,0);assert.equal(s.apps[0].value,42);assert.equal(s.gui.ready,1);
  const faultGeneration=s.cpu.views[1].generation;
- // The existing task toolbar restarts the exact root including its fault argument.
- await click(cx+8+4*64+20,cy+48);s=await until(s=>s.cpu.views[1].state===4&&s.cpu.views[1].generation!==faultGeneration,'restart exact faulting client');
+ // Dismiss the fault notification before using the task commands below it.
+ await click(width/2,height-56);
+ await click(cx+44,cy+214);
+ await click(cx+290,cy+182);s=await until(s=>s.cpu.views[1].state===4&&s.cpu.views[1].generation!==faultGeneration,'restart exact faulting client');
  await key('CTRL+L');await type('KGCLOCK.EXE\r');s=await until(s=>live(s,1,0x324b474b),'recover with fresh clock');assert.equal(s.apps[0].value,42);
  pass('client #PF reclaims its private pages/window, exact restart changes generation, and peer/desktop survive recovery');
  // GUI + an actual DOS session, with the calculator's private state preserved.
