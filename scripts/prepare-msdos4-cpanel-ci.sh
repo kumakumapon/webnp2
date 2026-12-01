@@ -19,11 +19,29 @@ if [[ -z "$hdd_dosbox" ]]; then
     echo 'Set DOSBOX to an installed DOSBox executable to build the HDD OEM profile.' >&2
     exit 1
   fi
-  timeout 60 sudo -n python3 "$source_dir/.github/scripts/apt-https.py"
-  # Only the package indexes and packages are needed for this build.
-  apt_download=(-o Acquire::Languages=none -o Acquire::https::Timeout=15 -o Acquire::Retries=2)
+  # Keep downloads on the same reachable archive as the signed indexes.
+  # Runner mirror lists can otherwise redirect universe packages to a stalled
+  # regional endpoint after a successful index update.
+  apt_sources="$legacy_sdk_dir/ubuntu.list"
+  timeout 60 python3 - "$source_dir/.github/scripts/apt-https.py" "$apt_sources" <<'PYTHON'
+from pathlib import Path
+from platform import freedesktop_os_release
+from runpy import run_path
+import sys
+
+suite = freedesktop_os_release()["VERSION_CODENAME"]
+mirror = run_path(sys.argv[1])["available_mirror"](suite)
+key = "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+pockets = (suite, suite + "-updates", suite + "-security")
+Path(sys.argv[2]).write_text("".join(
+    f"deb [signed-by={key}] {mirror} {pocket} main universe\n" for pocket in pockets
+))
+print(f"Using {mirror} for DOSBox on {suite}")
+PYTHON
+  apt_download=(-o "Dir::Etc::sourcelist=$apt_sources" -o Dir::Etc::sourceparts=-
+                -o Acquire::Languages=none -o Acquire::https::Timeout=15 -o Acquire::Retries=2)
   timeout 240 sudo -n apt-get "${apt_download[@]}" -o APT::Update::Error-Mode=any update
-  timeout 180 sudo -n apt-get "${apt_download[@]}" install -y dosbox
+  timeout 300 sudo -n apt-get "${apt_download[@]}" install -y --no-install-recommends dosbox
   hdd_dosbox="$(command -v dosbox)"
 fi
 hdd_jwasm="${JWASM:-$source_dir/.work/pc98-tools/JWasm/GccUnixR/jwasm}"
