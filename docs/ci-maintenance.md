@@ -27,6 +27,13 @@ successful receipt per scheduled case. A matrix cancellation, missing group or
 duplicate receipt fails it. The job summary and the `ci-plan` / `ci-observation`
 artifacts show the selected, executed, omitted and missed cases.
 
+To enforce this result on merges, a repository administrator can open
+**Settings → Rules → Rulesets**, target the default branch and require the
+`CI acceptance` status check from the **GitHub Actions** app. This single
+check covers both a full matrix and a PR with zero scheduled browser cases.
+The GitHub API requires the repository **Administration (write)** permission to
+activate the ruleset.
+
 ### Selective PR validation
 
 Passive help text and isolated MCP code/docs qualify for selective PR validation.
