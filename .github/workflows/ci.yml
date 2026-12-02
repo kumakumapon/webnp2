@@ -4,32 +4,69 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      case:
+        description: 'Retry one verifier (empty runs the full distribution suite)'
+        type: string
+        required: false
+      compare_base:
+        description: 'Record a full shadow comparison against an ancestor SHA (optional)'
+        type: string
+        required: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: webnp2-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 jobs:
+  host:
+    name: Host checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - run: npm ci && npm --prefix mcp ci
+      - run: npm run lint && npm run typecheck
+      - run: npm test && npm run test:tools && npm --prefix mcp test
+      - run: npm audit && npm --prefix mcp audit
+      - run: npm --prefix mcp run bundle && node scripts/smoke-test-mcp-bundle.mjs mcp/dist/webnp2-mcp.mjs
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      plan: ${{ steps.plan.outputs.plan }}
       matrix: ${{ steps.plan.outputs.matrix }}
-      docs_only: ${{ steps.scope.outputs.docs_only }}
+      runnable: ${{ steps.plan.outputs.runnable }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - id: scope
-        run: node scripts/ci/changed-docs.mjs >> "$GITHUB_OUTPUT"
+      - id: plan
+        run: |
+          node scripts/ci/plan.mjs
+          printf 'plan=%s\n' "$(jq -c . ci-plan.json)" >> "$GITHUB_OUTPUT"
         env:
-          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.compare_base }}
           DIFF_HEAD: ${{ github.sha }}
+          CASE: ${{ inputs.case }}
+          FORCE_FULL: ${{ vars.WEBNP2_FORCE_FULL }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-plan
+          path: ci-plan.json
+          overwrite: true
       - uses: ./.github/actions/build
         env:
           VITE_DISK_PROXY: ${{ vars.DISK_PROXY_URL }}
-      - id: plan
-        run: node scripts/ci/plan.mjs
+          DOSBOX_MEDIA_VERSION: '0.74-3-5build3'
       - uses: actions/upload-artifact@v4
         with:
           name: webnp2-build
@@ -50,10 +87,10 @@ jobs:
           path: test-results
   browser:
     needs: build
-    if: needs.build.outputs.docs_only != 'true'
-    name: E2E (${{ matrix.case }})
+    if: needs.build.outputs.runnable == 'true'
+    name: E2E group ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
@@ -67,16 +104,54 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: webnp2-build
-      - run: node scripts/ci/e2e.mjs "$E2E_CASE"
+      - run: |
+          mapfile -t ids < <(jq -r '.[]' <<< "$CASES")
+          node scripts/ci/shard.mjs "$SHARD" "${ids[@]}"
         env:
-          E2E_CASE: ${{ matrix.case }}
+          SHARD: ${{ matrix.shard }}
+          CASES: ${{ toJSON(matrix.cases) }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: e2e-${{ matrix.case }}
+          name: ci-result-${{ matrix.shard }}
+          overwrite: true
+          path: ci-results/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-group-${{ matrix.shard }}
           overwrite: true
           path: |
-            test-results
+            ci-diagnostics
             public/kgui32/manifest.json
             public/msdos4/manifest.json
             public/hdd-proof/manifest.json
+  acceptance:
+    name: CI acceptance
+    needs: [host, build, browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.build.outputs.runnable == 'true'
+        with:
+          pattern: ci-result-*
+          path: ci-results
+          merge-multiple: true
+      - name: Require the planned cases and independent checks
+        if: always()
+        run: node scripts/ci/gate.mjs
+        env:
+          CI_PLAN: ${{ needs.build.outputs.plan }}
+          HOST: ${{ needs.host.result }}
+          BUILD: ${{ needs.build.result }}
+          BROWSER: ${{ needs.browser.result }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-observation
+          path: ci-observation.json
+          overwrite: true

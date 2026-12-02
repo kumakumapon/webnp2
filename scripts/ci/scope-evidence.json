@@ -1,0 +1,225 @@
+{
+  "policy": "fb9e3a9249b46476c13f50f7b80ac5d7c75516519a6e2d44b8d1463ead13a7f3",
+  "runs": [
+    {
+      "run": 44104648023,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "practical32-pegc-io"
+      ],
+      "missed": []
+    },
+    {
+      "run": 44453501574,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "practical32-cirrus-menus",
+        "practical32-pegc-menus"
+      ],
+      "missed": []
+    },
+    {
+      "run": 44454467980,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 44461684556,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 44471430273,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 44518291036,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 44760373572,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 45179713912,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 45424092939,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 45540890677,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 45624603136,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "hdd-workspace-cirrus"
+      ],
+      "missed": []
+    },
+    {
+      "run": 45659337970,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "ime-cirrus-interface",
+        "ime-pegc-interface",
+        "hdd-applications-pegc",
+        "hdd-boot-pegc-boot",
+        "hdd-boot-cirrus-boot"
+      ],
+      "missed": []
+    },
+    {
+      "run": 45854917976,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "hdd-applications-pegc"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46156807046,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "practical32-pegc-dos-pages"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46219040725,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "bitmaps-pegc-save",
+        "bitmaps-pegc-lifecycle"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46254521845,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "practical32-pegc-process4"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46270949627,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "practical32-pegc-shell"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46276296379,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 46279898719,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 46452727814,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 46670028887,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [
+        "kgui32-start-pegc",
+        "kgui32-start-cirrus",
+        "practical32-cirrus-io"
+      ],
+      "missed": []
+    },
+    {
+      "run": 46674008108,
+      "attempt": 1,
+      "scope": "full",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 46902480781,
+      "attempt": 1,
+      "scope": "help",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    },
+    {
+      "run": 46902501727,
+      "attempt": 1,
+      "scope": "mcp",
+      "complete": true,
+      "failed": [],
+      "missed": []
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 masterのpushに対するWebNP2 CIが全件成功すると、Deploy to GitHub Pagesが
 同じrunの検証済みdistを取得してprepare → deployの順に公開します。
-古いcommitやfork/PR由来のrunは自動公開しません。手動実行はmasterのみに限定し、共通buildを使います。
+手動実行もmasterの現在のSHAで成功したpush CIの成果物を使います。公開前にweb SHA・native SHA・run IDを照合し、成果物内のFD・HDD全9枚のSHA-256をmanifestから再検証します。
 公開グループは `cancel-in-progress: false` を維持し、実行中の公開を新しいpushで
 打ち切りません。ユーザーのディスクを置き換える処理ではありません。
 
