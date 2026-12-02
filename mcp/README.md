@@ -127,6 +127,19 @@ claude mcp add webnp2 -- node "$PWD/server.mjs"
 
 ## 動作確認（開発者向け）
 
+PRの接続試験と配布用バンドルのstdio試験は、リポジトリのルートで実行できます。
+
+```sh
+npm --prefix mcp ci
+npm --prefix mcp test
+npm --prefix mcp run bundle
+node scripts/smoke-test-mcp-bundle.mjs mcp/dist/webnp2-mcp.mjs
+```
+
+MCPサーバー、接続ブリッジ、そのテスト、このREADMEに限ったPRでは、CIが上記の試験に加えて配布物とリンクを検査します。依存パッケージやブラウザー側のコードを変更したPRと、MCP変更のmasterへのマージ後には、webnp2の全件E2Eも実行します。[CIの判定条件](../docs/ci-maintenance.md#selective-pr-validation)
+
+開発時にサーバーを対話的に起動するには、`mcp/` ディレクトリで次を実行します。
+
 ```sh
 node --check server.mjs
 node server.mjs
@@ -153,15 +166,7 @@ semver で厳密に刻む必要はなく、更新順が分かれば十分とい�
 利用者に案内する URL は `releases/latest/download/webnp2-mcp.mjs` で固定できるので、
 タグを増やしても手順書の書き換えは発生しません。
 
-手元で確認する場合:
-
-```sh
-npm ci
-npm run bundle
-node ../scripts/smoke-test-mcp-bundle.mjs dist/webnp2-mcp.mjs
-```
-
-スモークテストは実際にバンドルを起動し、`initialize` → `tools/list` が通ること、
+開発者向けの手順にあるスモークテストは実際にバンドルを起動し、`initialize` → `tools/list` が通ること、
 主要ツールが揃っていること、WebSocket ブリッジが立ち上がることを確認します。
 esbuild のバンドルは依存パッケージ内の動的 `require` で壊れることがあり
 （`ws` が該当するため `--banner` で `createRequire` を注入しています）、
