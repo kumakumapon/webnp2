@@ -34,18 +34,38 @@ jobs:
           ACCEPTED_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
         with:
           script: |
-            const {data} = await github.rest.repos.getBranch({...context.repo,branch:'master'});
-            core.setOutput('current',data.commit.sha === process.env.ACCEPTED_SHA);
-      - if: steps.current.outputs.current == 'true' && github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/build
-        env:
-          VITE_DISK_PROXY: ${{ vars.DISK_PROXY_URL }}
-      - if: steps.current.outputs.current == 'true' && github.event_name == 'workflow_run'
+            const {owner,repo} = context.repo;
+            const sha = process.env.ACCEPTED_SHA;
+            const {data:branch} = await github.rest.repos.getBranch({owner,repo,branch:'master'});
+            core.setOutput('current', branch.commit.sha === sha);
+            if (branch.commit.sha !== sha) return;
+            let run = context.payload.workflow_run;
+            if (!run) {
+              const {data} = await github.rest.actions.listWorkflowRuns({
+                owner,repo,workflow_id:'ci.yml',branch:'master',head_sha:sha,event:'push',per_page:1
+              });
+              run = data.workflow_runs[0];
+            }
+            if (!run || run.head_sha !== sha || run.conclusion !== 'success' ||
+                run.event !== 'push' || run.head_repository.full_name !== context.payload.repository.full_name) {
+              core.setFailed('Current master needs a successful push CI run before publishing');
+              return;
+            }
+            core.setOutput('run_id', run.id);
+      - if: steps.current.outputs.current == 'true'
         uses: actions/download-artifact@v4
         with:
           name: webnp2-build
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.current.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.current.outputs.current == 'true'
+        name: Verify release provenance
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          RUN_ID: ${{ steps.current.outputs.run_id }}
+        run: |
+          jq -e --arg sha "$SHA" --arg run "$RUN_ID" --slurpfile native dist/kgui32/manifest.json \
+            '.webnp2 == $sha and .run == $run and .native == $native[0].source_commit' dist/ci-build.json
       - if: steps.current.outputs.current == 'true'
         uses: actions/configure-pages@v5
       - if: steps.current.outputs.current == 'true'

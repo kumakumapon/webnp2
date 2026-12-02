@@ -5,8 +5,23 @@
     "timeout": 15,
     "base": "/webnp2/",
     "commands": [
-      {"argv": ["scripts/verify-msdos2.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/dos2/screen.png"]},
-      {"argv": ["scripts/verify-msdos4.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/dos4"]}
+      {"argv": ["scripts/verify-msdos2.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/dos2/screen.png"]}
+    ]
+  },
+  "browser-dos4": {
+    "matrix": {"group": ["desktop", "applications"]},
+    "timeout": 15,
+    "base": "/webnp2/",
+    "commands": [
+      {"argv": ["scripts/verify-msdos4.mjs", "http://127.0.0.1:4173/webnp2/", "test-results/dos4-{group}", "{group}"]}
+    ]
+  },
+  "help": {
+    "matrix": {},
+    "timeout": 5,
+    "base": "/webnp2/",
+    "commands": [
+      {"argv": ["scripts/ci/verify-help.mjs", "http://127.0.0.1:4173/webnp2/"]}
     ]
   },
   "kgui32": {

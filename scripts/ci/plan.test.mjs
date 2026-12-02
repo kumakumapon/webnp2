@@ -5,9 +5,9 @@ import { spawnSync } from 'node:child_process';
 import { listCases } from './plan.mjs';
 test('keeps every E2E verifier, with the three long groups split into one case each', () => {
   const cases = listCases();
-  assert.equal(cases.length, 134);
+  assert.equal(cases.length, 137);
   assert.deepEqual(cases.find(item => item.id === 'browser').directories, ['test-results/dos2']);
-  assert.equal(new Set(cases.map(item => item.id)).size, 134);
+  assert.equal(new Set(cases.map(item => item.id)).size, 137);
   for (const item of cases) {
     assert.ok(item.timeout > 0 && item.timeout <= 60);
     for (const { argv } of item.commands) {
