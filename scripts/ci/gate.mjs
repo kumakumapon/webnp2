@@ -16,7 +16,7 @@ export function checkCases(plan, reports) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const plan = JSON.parse(readFileSync('ci-plan.json','utf8'));
+  const plan = JSON.parse(process.env.CI_PLAN || readFileSync('ci-plan.json','utf8'));
   const reports = existsSync('ci-results') ? readdirSync('ci-results').flatMap(file =>
     JSON.parse(readFileSync('ci-results/'+file,'utf8'))) : [];
   const result = checkCases(plan, reports);

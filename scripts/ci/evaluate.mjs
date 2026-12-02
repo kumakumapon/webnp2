@@ -5,10 +5,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {changedScope} from './changed-docs.mjs';
-import {policyId,selectedCases} from './plan.mjs';
+import {listCases,policyId,selectedCases} from './plan.mjs';
+import {checkCases} from './gate.mjs';
 
 const {values,positionals} = parseArgs({allowPositionals:true, options:{
-  repo:{type:'string',default:'kumakumapon/webnp2'}, out:{type:'string'}, 'metrics-only':{type:'boolean'},
+  repo:{type:'string',default:'kumakumapon/webnp2'}, out:{type:'string'}, observations:{type:'string'}, 'metrics-only':{type:'boolean'},
 }});
 if (!positionals.length || !positionals.every(id => /^\d+$/.test(id))) throw Error('Pass distinct Actions run IDs');
 const unique = [...new Set(positionals)];
@@ -44,15 +45,27 @@ function historical(run,jobs) {
   return {run:run.id,attempt:1,scope,complete,failed,missed:failed.filter(id => !candidate.includes(id))};
 }
 
-function current(run) {
+function current(run,jobs) {
   const temp = mkdtempSync(join(tmpdir(),'webnp2-observation-'));
   try {
-    call('gh',['run','download',String(run.id),'-R',values.repo,'-n','ci-observation','-D',temp]);
-    const o = JSON.parse(readFileSync(join(temp,'ci-observation.json'),'utf8'));
-    const complete = o.policy === policyId && o.run === run.id && o.attempt === run.run_attempt
+    let file;
+    if (values.observations) {
+      file = join(values.observations,run.id+'.json');
+    } else {
+      call('gh',['run','download',String(run.id),'-R',values.repo,'-n','ci-observation','-D',temp]);
+      file = join(temp,'ci-observation.json');
+    }
+    const o = JSON.parse(readFileSync(file,'utf8'));
+    const ids = listCases().map(c => c.id);
+    const candidate = selectedCases(o.scope,ids);
+    const {missing,unexpected,failed,missed} = checkCases({actual:ids,candidate},o.reports);
+    const browsers = jobs.filter(j => j.name.startsWith('E2E group '));
+    const complete = o.policy === policyId && o.run === run.id && o.attempt === 1
       && (run.event==='pull_request' || (run.event==='workflow_dispatch' && /^[a-f0-9]{40}$/.test(o.base)))
-      && ['full','shadow'].includes(o.mode) && !o.missing.length && !o.unexpected.length && o.reports.length > 0;
-    return {run:run.id,attempt:o.attempt,scope:o.scope,complete,failed:o.failed,missed:o.missed};
+      && ['full','shadow'].includes(o.mode) && !missing.length && !unexpected.length
+      && ['Host checks','build'].every(name => jobs.some(j => j.name===name && j.conclusion==='success'))
+      && browsers.length > 0 && browsers.every(j => ['success','failure'].includes(j.conclusion));
+    return {run:run.id,attempt:o.attempt,scope:o.scope,complete,failed,missed};
   } finally { rmSync(temp,{force:true,recursive:true}); }
 }
 
@@ -76,7 +89,7 @@ for (const id of unique) {
   const runner = done.reduce((sum,j) => sum+seconds(j.started_at,j.completed_at),0)/60;
   rows.push({id,wall,runner,first:first ? seconds(run.created_at,first.completed_at) : null,retry:run.run_attempt>1});
   if (!values['metrics-only'] && (run.event==='pull_request' || (run.event==='workflow_dispatch' && jobs.some(j => j.name==='CI acceptance')))) {
-    const entry = jobs.some(j => j.name==='CI acceptance') ? current(run) : historical(run,jobs);
+    const entry = jobs.some(j => j.name==='CI acceptance') ? current(run,jobs) : historical(run,jobs);
     if (entry.complete) runs.push(entry);
     console.log(`run ${id}: ${entry.scope}, complete=${entry.complete}, failed=[${entry.failed}], missed=[${entry.missed}]`);
   }

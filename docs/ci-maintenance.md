@@ -15,8 +15,8 @@ assets and checks their distribution links. Both jobs start immediately.
 [The suite catalog](../scripts/ci/suites.json) defines 137 cases. DOS 2, the DOS 4
 desktop and DOS 4 applications have separate cases. Each writer checks its own
 files after a real reload. The planner distributes cases over 36 runner groups
-by descending historical verifier time. The initial weights use the six completed
-PR/master runs for #91–#93 and estimates for the newly split groups. Each case
+by descending verifier time. The weights take the median of three full runs with
+the current case boundaries and the previous #91–#93 weight where available. Each case
 starts a fresh verifier and server, enforces its own timeout and keeps its logs
 and screenshots under its case ID. A group continues after a failed case.
 Retry an individual case with `gh workflow run ci.yml -f case=browser-dos4-desktop`.
@@ -29,11 +29,19 @@ artifacts show the selected, executed, omitted and missed cases.
 
 ### Selective PR validation
 
-Only passive help text and isolated MCP code/docs qualify for the shadow trial.
+Passive help text and isolated MCP code/docs qualify for selective PR validation.
 The help comparison includes tags, attributes, scripts and styles. Dependencies,
 native pins, media, shared code, validators, uncertain diffs and renames select
 all cases. README/docs-only Markdown changes use the existing distribution/link
 checks. Non-documentation master pushes always run the full matrix.
+
+The [reviewed comparisons](../scripts/ci/scope-evidence.json) include 22 complete
+historical PR runs. They cover the mobile boot and Cirrus I/O failures in the
+[original run](https://github.com/kumakumapon/webnp2/actions/runs/46670028887).
+Two additional full runs compared changes confined to
+[MCP](https://github.com/kumakumapon/webnp2/actions/runs/46902501727) and
+[help text](https://github.com/kumakumapon/webnp2/actions/runs/46902480781).
+Runs without complete browser results are excluded.
 
 The planner compares a candidate against the complete suite first. Re-evaluate
 completed run IDs from a full Git checkout with:
@@ -88,6 +96,7 @@ A successful master **push** CI run triggers Pages using that exact run's
 production artifact. Fork/PR/manual CI artifacts cannot enter that automatic
 publish path. Obsolete commits are skipped after comparing against current
 master. Manual Pages dispatch on master also requires the successful push artifact for the current SHA.
+Both paths verify the committed source pins, build run and digests of all nine disk images before deployment.
 See [Pages retry procedure](pages-deployment.md).
 
 MCP releases use the independent locked `mcp/` dependency tree, connection tests,

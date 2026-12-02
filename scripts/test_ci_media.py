@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -44,6 +45,19 @@ class MediaTest(unittest.TestCase):
                 (root/'ci-media.json').write_text(json.dumps({'key':'k','files':MEDIA['inventory'](root)}))
             index()
             MEDIA['verify'](root,'k')
+            dist = root/'dist'
+            shutil.copytree(root/'public', dist)
+            metadata = {'webnp2':'a'*40, 'native':native, 'run':'123'}
+            (dist/'ci-build.json').write_text(json.dumps(metadata))
+            verify_release = MEDIA['verify_release']
+            verify_release(root, 'a'*40, '123')
+            for sha, run in [('b'*40, '123'), ('a'*40, '999')]:
+                with self.assertRaises(ValueError): verify_release(root, sha, run)
+            (dist/'ci-build.json').write_text(json.dumps({**metadata, 'native':'c'*40}))
+            with self.assertRaises(ValueError): verify_release(root, 'a'*40, '123')
+            (dist/'ci-build.json').write_text(json.dumps(metadata))
+            (dist/'kgui32/work.thd').write_bytes(b'corrupt')
+            with self.assertRaises(ValueError): verify_release(root, 'a'*40, '123')
             with self.assertRaises(ValueError): MEDIA['verify'](root,'different')
             file = root/'public/kgui32/work.thd'
             file.write_bytes(b'new')

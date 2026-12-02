@@ -61,12 +61,10 @@ def inventory(root):
     return files
 
 
-def verify(root, fingerprint):
-    record = json.loads((root/'ci-media.json').read_text())
-    if not fingerprint or record['key'] != fingerprint or record['files'] != inventory(root):
-        raise ValueError('Media key or file checksums differ')
-    native, proof, legacy = pins()
-    dos, k386, gui, hdd = [json.loads((root/path/'manifest.json').read_text()) for path in MEDIA]
+def verify_images(public, checksum):
+    native, proof, _ = pins()
+    directories = [public/Path(path).name for path in MEDIA]
+    dos, k386, gui, hdd = [json.loads((directory/'manifest.json').read_text()) for directory in directories]
     if any(doc.get('source_dirty') is not False or doc.get('source_commit') != pin
            for doc, pin in [(k386, native), (gui, native), (hdd, proof)]):
         raise ValueError('Wrong native source or dirty media')
@@ -76,11 +74,28 @@ def verify(root, fingerprint):
         raise ValueError('Base media do not match the component pins')
     apps = gui['application_distribution']
     images = [[dos], [k386], [gui, gui['standalone_hdd'], apps, apps['hdd'], gui['workspace_hdd']], [hdd['fd'], hdd['hdd']]]
-    for directory, group in zip(MEDIA, images):
+    for directory, group in zip(directories, images):
         for image in group:
             name, expected = image['image'], image['sha256']
-            if Path(name).name != name or not re.fullmatch(r'[a-f0-9]{64}', expected) or record['files'].get(f'{directory}/{name}') != expected:
+            if Path(name).name != name or not re.fullmatch(r'[a-f0-9]{64}', expected) or checksum(directory/name) != expected:
                 raise ValueError(f'Image digest mismatch in {directory}: {name}')
+
+
+def verify_release(root, sha, run_id):
+    dist = root/'dist'
+    metadata = json.loads((dist/'ci-build.json').read_text())
+    native, _, _ = pins()
+    if (metadata.get('webnp2'), metadata.get('run'), metadata.get('native')) != (sha, run_id, native):
+        raise ValueError('Published distribution has different web, CI run or native provenance')
+    verify_images(dist, digest)
+
+
+def verify(root, fingerprint):
+    record = json.loads((root/'ci-media.json').read_text())
+    if not fingerprint or record['key'] != fingerprint or record['files'] != inventory(root):
+        raise ValueError('Media key or file checksums differ')
+    verify_images(root/'public', lambda file: record['files'].get(file.relative_to(root).as_posix()))
+    _, _, legacy = pins()
     if {file.name for file in (root/SDK).iterdir()} != SDK_FILES or (root/SDK/'legacy-sdk-source.txt').read_text().strip() != legacy:
         raise ValueError('SDK diagnostics do not match their pin')
 
@@ -138,7 +153,7 @@ def restore(fingerprint, dest):
             with archive.open('wb') as stream:
                 subprocess.run(['gh','api',f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"],
                                stdout=stream, check=True, timeout=120)
-            if artifact.get('digest') and artifact['digest'] != 'sha256:'+digest(archive):
+            if artifact.get('digest') != 'sha256:'+digest(archive):
                 raise ValueError('Artifact archive checksum mismatch')
             with zipfile.ZipFile(archive) as bundle:
                 for member in bundle.infolist():
@@ -159,16 +174,24 @@ def restore(fingerprint, dest):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['restore', 'record'])
+    parser.add_argument('action', choices=['restore', 'record', 'release'])
     args = parser.parse_args()
-    fingerprint = key()
     root = Path.cwd()
+    if args.action == 'release':
+        verify_release(root, os.environ['SHA'], os.environ['RUN_ID'])
+        print('Verified the web and native commits, CI run and all nine distribution images')
+        return
+    try:
+        fingerprint = key()
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        fingerprint = ''
+        print('Unidentified media inputs or toolchain; using a clean build')
     if args.action == 'restore':
         hit = False
         if fingerprint:
             try:
                 hit = restore(fingerprint, root)
-            except (OSError, ValueError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as error:
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, RuntimeError, subprocess.SubprocessError) as error:
                 print(f'Using a clean media build ({type(error).__name__})')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
             print(f'hit={str(hit).lower()}\nkey={fingerprint}', file=f)

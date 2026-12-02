@@ -42,6 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      plan: ${{ steps.plan.outputs.plan }}
       matrix: ${{ steps.plan.outputs.matrix }}
       runnable: ${{ steps.plan.outputs.runnable }}
     steps:
@@ -49,7 +50,9 @@ jobs:
         with:
           fetch-depth: 0
       - id: plan
-        run: node scripts/ci/plan.mjs
+        run: |
+          node scripts/ci/plan.mjs
+          printf 'plan=%s\n' "$(jq -c . ci-plan.json)" >> "$GITHUB_OUTPUT"
         env:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || inputs.compare_base }}
           DIFF_HEAD: ${{ github.sha }}
@@ -133,9 +136,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with:
-          name: ci-plan
-      - uses: actions/download-artifact@v4
         if: needs.build.outputs.runnable == 'true'
         with:
           pattern: ci-result-*
@@ -145,6 +145,7 @@ jobs:
         if: always()
         run: node scripts/ci/gate.mjs
         env:
+          CI_PLAN: ${{ needs.build.outputs.plan }}
           HOST: ${{ needs.host.result }}
           BUILD: ${{ needs.build.result }}
           BROWSER: ${{ needs.browser.result }}

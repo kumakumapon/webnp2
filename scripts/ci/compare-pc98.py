@@ -5,6 +5,7 @@ import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import signal
 from pathlib import Path
 import struct
 import subprocess
@@ -65,8 +66,16 @@ def webnp2(dist, disk, work, timeout):
         try:
             url = f'http://127.0.0.1:{server.server_port}/?run=1&fd1=./ci-probe.xdf&clk=8&worklet=0'
             out = work/'browser.xdf'
-            subprocess.run(['node', Path(__file__).with_name('pc98-probe.mjs'), url, out, str(timeout)],
-                           check=True, timeout=timeout+12)
+            with subprocess.Popen(['node', Path(__file__).with_name('pc98-probe.mjs'), url, out, str(timeout)],
+                                  start_new_session=True) as driver:
+                try:
+                    status = driver.wait(timeout+12)
+                finally:
+                    if driver.poll() is None:
+                        os.killpg(driver.pid, signal.SIGKILL)
+                        driver.wait()
+                if status:
+                    raise subprocess.CalledProcessError(status, driver.args)
             return result(out.read_bytes())
         finally:
             server.shutdown()

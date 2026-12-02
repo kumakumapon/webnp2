@@ -46,8 +46,9 @@ jobs:
               });
               run = data.workflow_runs[0];
             }
-            if (!run || run.head_sha !== sha || run.conclusion !== 'success' ||
-                run.event !== 'push' || run.head_repository.full_name !== context.payload.repository.full_name) {
+            if (!run || run.head_sha !== sha || run.conclusion !== 'success' || run.status !== 'completed' ||
+                run.event !== 'push' || run.head_branch !== 'master' ||
+                run.head_repository.full_name !== context.payload.repository.full_name) {
               core.setFailed('Current master needs a successful push CI run before publishing');
               return;
             }
@@ -63,9 +64,7 @@ jobs:
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           RUN_ID: ${{ steps.current.outputs.run_id }}
-        run: |
-          jq -e --arg sha "$SHA" --arg run "$RUN_ID" --slurpfile native dist/kgui32/manifest.json \
-            '.webnp2 == $sha and .run == $run and .native == $native[0].source_commit' dist/ci-build.json
+        run: python3 scripts/ci/native-media.py release
       - if: steps.current.outputs.current == 'true'
         uses: actions/configure-pages@v5
       - if: steps.current.outputs.current == 'true'
