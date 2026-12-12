@@ -1,5 +1,10 @@
 # Work復旧とEditorの追加操作
 
+Editorの本文ではTabでタブ文字を入力します。Ctrl+Tabで上部の「新規」に移り、
+Shift+Tabで右端の「操作」を選べます。EscまたはCtrl+Tabで本文に戻ります。
+ツールバーや検索・置換画面ではTab／Shift+Tabで移動し、Enterで実行します。
+未保存や上書きの確認では最初に「キャンセル」が選ばれています。
+
 EditorのToolsからFind、Replace、Recovery、Use LF、Use CRLFを選びます。
 Ctrl+Fは検索、Ctrl+Hは置換、F3は次の一致、Ctrl+Tは復旧を開きます。
 検索は大文字小文字を区別する文字列一致で、末尾から先頭へ戻ります。

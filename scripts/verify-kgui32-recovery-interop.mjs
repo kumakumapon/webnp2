@@ -211,6 +211,11 @@ async function validateHistory(fixture) {
 async function validateLargeControls() {
   await launch('settings', 'KGSET.EXE');
   await button(522);
+  await h.until(s => s.canvases[0]?.controls.includes(528) && !s.canvases[0].controls.includes(526), 'Unchanged preferences have no Apply target');
+  for (let i = 0; i < 4; i++) await h.key('TAB');
+  await h.key('ENTER');
+  await h.until(s => s.canvases[0]?.controls.includes(522), 'Tab skips disabled Apply and lands on Boot settings');
+  await button(522);
   await button(528);
   await button(526);
   await h.until(s => s.canvases[0]?.largeText.includes('Desktop preferences'), 'Large preferences heading');
@@ -233,6 +238,17 @@ async function validateLargeControls() {
   await h.until(s => s.canvases[0]?.largeText.includes('87'), 'Shift+Tab reverses the keypad focus order');
   await h.key('q');
   await gone();
+  await launch('clock', 'KGCLOCK.EXE');
+  await h.until(s => s.canvases[0]?.largeText.some(line => /^\d\d:\d\d:\d\d/.test(line)), 'Clock renders a large time display');
+  await h.key('ENTER');
+  await text('Stopwatch / stopped');
+  await h.key('TAB');
+  await h.key('SPACE');
+  await text('Stopwatch / running');
+  await h.key('ENTER');
+  await text('Stopwatch / stopped');
+  await h.key('q');
+  await gone();
   await launch('calendar', 'KGCAL.EXE');
   const days = s => s.canvases[0]?.largeText.filter(line => !/^[0-9]{4}-[0-9]{2}$/.test(line));
   const before = days(await h.until(s => days(s)?.length && s.canvases[0]?.controls.includes(263), 'Calendar days use large glyphs'));
@@ -248,7 +264,7 @@ async function validateLargeControls() {
   await h.key('CTRL+U');
   await h.chord('GRPH', 'F4', 180);
   await gone();
-  h.pass('Calculator, Calendar and User dictionary expose large text and keyboard focus in the shared desktop setting');
+  h.pass('Calculator, Clock, Calendar and User dictionary expose large text and keyboard focus in the shared desktop setting');
 }
 
 try {

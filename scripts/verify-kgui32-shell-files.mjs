@@ -154,8 +154,11 @@ async function shell() {
 async function files() {
   await find('files');
   await owned('KGFILES.EXE');
-  await button(106);
+  await h.until(s => s.canvases[0]?.controls.includes(106), 'Files root shows Drives');
+  await h.chord('SHIFT', 'TAB');
+  await h.key('ENTER');
   await waitText('Drive root / read only');
+  h.pass('Shift+Tab from Filter reaches Drives and Enter opens the drive root');
   await choose('APPS');
   await button(408);
   await crumb(431, 'APPS');
