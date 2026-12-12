@@ -16,8 +16,34 @@ async function replacementText(value){await h.input(0,40,90,value,replacement.le
 async function tools(code){await h.control(0,605);await h.until(s=>s.editors[0]?.mode===7,'Tools menu');await h.control(0,code);return h.until(s=>s.editors[0]?.mode===0,'Tools action');}
 async function doc(value){return h.until(s=>s.editors[0]?.bytes===value.length&&s.editors[0]?.hash===fnv(value),'Document contents');}
 async function media(){const saved=await h.disk('hdd');await h.unchangedFd();return {saved,state:assertHddProtected(fixture,saved)};}
+async function keyboardControls() {
+  await h.key('TAB');
+  await doc('\t');
+  await h.chord('CTRL', 'TAB', 180);
+  await h.chord('SHIFT', 'TAB');
+  await h.key('ENTER');
+  await h.until(s => s.editors[0]?.mode === 7 && s.canvases[0]?.controls.includes(621), 'Reverse traversal to Tools');
+  await h.key('TAB');
+  await h.key('ENTER');
+  await h.until(s => s.editors[0]?.mode === 5 && s.canvases[0]?.controls.includes(842), 'Keyboard opens Replace');
+  await h.chord('SHIFT', 'TAB');
+  await h.key('ENTER');
+  await h.until(s => s.editors[0]?.mode === 0, 'Reverse traversal to Cancel');
+  await h.control(0, 601);
+  await h.until(s => s.editors[0]?.mode === 2, 'Unsaved changes prompt');
+  await h.key('ENTER');
+  await h.until(s => s.editors[0]?.mode === 0 && s.editors[0]?.dirty, 'Cancel is the safe default');
+  await doc('\t');
+  await h.key('CTRL+Z');
+  await doc('');
+  h.pass('Editor preserves literal Tab and unsaved text across toolbar, tools, search and confirmation focus changes');
+}
 async function normal(){
- const vector=await h.boot(fixture);await h.launchEditor();await h.open(0,'EDIT.TXT');let s=await doc(original.toString());const generation=s.cpu.views[0].generation;await h.until(s=>texts(s).some(t=>t.startsWith('CRLF /')),'Loaded CRLF format detected');
+ const vector=await h.boot(fixture);
+ await h.launchEditor();
+ await keyboardControls();
+ await h.open(0,'EDIT.TXT');
+ let s=await doc(original.toString());const generation=s.cpu.views[0].generation;await h.until(s=>texts(s).some(t=>t.startsWith('CRLF /')),'Loaded CRLF format detected');
  // Legacy clock remains independently scheduled while the new Editor tools run.
  await h.key('F2');await h.click(268,192);s=await h.until(s=>s.apps[1]?.magic===0x324b474b&&s.apps[1].frames>0,'Legacy clock peer');const seconds=s.apps[1].seconds;assert.notEqual(s.cpu.views[0].cr3,s.cpu.views[1].cr3);await h.focus(0);
  await findOpen();await queryText('alpha');await h.control(0,840);s=await h.until(s=>s.editors[0]?.mode===0&&s.editors[0].anchor===0&&s.editors[0].cursor===5,'First literal match');assert.equal(s.editors[0].dirty,0);
