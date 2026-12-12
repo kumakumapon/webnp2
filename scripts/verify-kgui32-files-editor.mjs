@@ -48,7 +48,13 @@ async function text(id,value){
 async function picker(id,mode,drive){return until(s=>s.editors[id]?.mode===mode&&s.canvases[id]?.texts.some(t=>t.includes(String.fromCharCode(65+drive)+':\\WORK'))&&s.canvases[id]?.texts.some(t=>t.startsWith('Free ')||t.includes('unavailable')),'workspace picker');}
 async function saveAs(id,name,drive){
  await key('CTRL+W');await picker(id,3,drive);
- const shown=s=>s.canvases[id]?.draws.find(d=>d.x===12&&d.y===s.canvases[id].height-74)?.text;
+ // The name field is directly above Save in both compact and tall pickers.
+ const shown=s=>{
+  const canvas=s.canvases[id],save=canvas?.buttons.find(b=>b.id===701);
+  if(!save)return undefined;
+  return canvas.draws.filter(d=>d.x>=save.x&&d.x<save.x+save.w&&d.y<save.y)
+   .sort((a,b)=>b.y-a.y)[0]?.text;
+ };
  await key('HOME');let value=shown(await inspect());assert.equal(typeof value,'string');
  for(let i=0;i<12&&value;i++){value=value.slice(1);await key('DEL');await until(s=>shown(s)===value,'Save As deletion');}
  for(const c of name){value+=c;await type(c);await until(s=>shown(s)===value,'Save As filename '+value.length);}

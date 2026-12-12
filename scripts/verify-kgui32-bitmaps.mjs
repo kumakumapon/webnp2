@@ -52,9 +52,35 @@ async function edited(key,want){
  await until(t=>{const b=t.bitmaps[0];if(b?.valid&&b.native.uploaded>0&&b.native.uploaded<b.width*b.height*2){assert.equal(b.hash,old,'old complete front survives partial transfer');}return accepted(t)&&image(t,0)[10]>uploads&&b.hash===hash(want);},'edit '+key);
  assert.deepEqual(last.bitmaps[0].pixels,Array.from(want));await rendered();return last;
 }
+async function zoomSlider() {
+ const view = (await h.inspect()).canvases[0];
+ const minus = view.buttons.find(b => b.id === 45);
+ const plus = view.buttons.find(b => b.id === 43);
+ const frame = last.bitmaps[0].window;
+ const y = frame.y + 30 + minus.y + Math.floor(minus.h / 2);
+ const atZoom = value => until(s => accepted(s) && s.bitmaps[0].draws.some(d =>
+  d.op === (value === 100 ? 4 : 5) && d.w === 64 * value / 100 && d.h === 48 * value / 100
+ ), 'Zoom ' + value);
+ await h.point(frame.x + 8 + minus.x + minus.w + 10, y);
+ await h.button(1);
+ try {
+  await atZoom(50);
+  await h.point(frame.x + 8 + plus.x - 10, y);
+  await atZoom(400);
+ } finally { await h.button(0); }
+ await h.key('LEFT');
+ await atZoom(200);
+ await h.key('HOME');
+ await atZoom(50);
+ await h.key('RIGHT');
+ await atZoom(100);
+ assert.equal(image(last,0)[8], hash(sample));
+ pass('Images zoom slider supports drag and keyboard steps without editing source pixels');
+}
 async function paint(){
  const vector=await h.bootHdd();await launcher();assert.deepEqual(last.bitmaps[0].pixels,Array.from(sample));assert.equal(image(last,0)[13],0);assert.equal(last.gui.cpu.frame.cs,59);assert.equal(last.expanded.slots[0].pm.frame.cs,59);await rendered();await h.shot('sample-bmp.png');
  pass('Shipping HDD launcher opens a real CPL3 BMP decoder; every cached RGB565 pixel and actual PEGC/Cirrus canvas pixel matches the generated BMP');
+ await zoomSlider();
  const inverted=sample.map(v=>v^65535),flipped=inverted.slice();for(let y=0;y<48;y++)for(let x=0;x<64;x++)flipped[y*64+x]=inverted[y*64+63-x];
  await edited('i',inverted);await edited('h',flipped);await edited('u',inverted);await edited('r',sample);
  await h.key('p');await until(s=>(image(s,0)?.[15]&2)!==0,'paint mode');let s=last,w=s.bitmaps[0].window;

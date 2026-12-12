@@ -135,7 +135,15 @@ try {
   h.pass('The native status follows the webnp2 mute toggle');
 
   await launch('settings','KGSET.EXE');
-  await h.control(0,522);
+  await retained(0,'XMS on');
+  await tapControl(510);
+  const disabled=await retained(0,'XMS off');
+  assert(!disabled.canvases[0].controls.includes(511), 'EMS becomes inert when XMS is off');
+  await h.key('SPACE');
+  await retained(0,'XMS on');
+  await has(0,511);
+  h.pass('Settings checkboxes accept taps and Space and remove the disabled EMS target');
+  await tapControl(522);
   await tapControl(529);
   await retained(0,'Wallpaper: Gradient');
   for(const [code,label] of [

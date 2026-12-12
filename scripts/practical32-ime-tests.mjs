@@ -19,7 +19,21 @@ export async function imeTests(p){
   const got=await h.page().evaluate(({x,y,w})=>{const source=document.querySelector('#canvas'),out=document.createElement('canvas');out.width=source.width;out.height=source.height;const g=out.getContext('2d');g.drawImage(source,0,0);return Array.from(g.getImageData(x,y,w,16).data);},{x:r.x+16,y:r.y+70,w:width});
   let at=0;for(const glyph of glyphs){for(let y=0;y<16;y++)for(let x=0;x<glyph.columns*8;x++){const offset=(y*width+at+x)*4,ink=got[offset]<245||got[offset+1]<245||got[offset+2]<245;assert.equal(ink,!!(glyph.bits[Math.floor(x/8)*16+y]&(128>>(x%8))),'real committed CG-ROM pixel');}at+=glyph.columns*8;}
  }
- const vector=await h.bootHdd();await p.launch('words');await add(0,'kuma','gazou');await p.control(0,103);await until(s=>samples(s)[6]===0&&samples(s)[9]===0,'explicit USERIME.DIC save');
+ const vector=await h.bootHdd();await p.launch('words');await add(0,'kuma','gazou');
+ const entries=s=>s.bitmaps[0]?.draws??[];
+ const hasText=(s,value)=>entries(s).some(d=>d.text===sjis(value).toString('latin1'));
+ await p.control(0,109);
+ await until(s=>hasText(s,'くま')&&hasText(s,'画像'),'Entries shows the unsaved reading and first candidate');
+ await p.control(0,110);
+ await until(s=>entries(s).some(d=>d.handle===110&&d.text==='Reading ^'),'Sort dictionary readings');
+ await p.control(0,109);
+ await p.appKey(0,'LEFT');
+ await until(s=>entries(s).some(d=>d.handle===101)&&samples(s)[6]===1,'Left returns to Edit with the pending change');
+ await p.appKey(0,'F9');
+ await until(s=>entries(s).some(d=>d.handle===203),'Reload asks before discarding edits');
+ await p.appKey(0,'ENTER');
+ await until(s=>entries(s).some(d=>d.handle===101)&&samples(s)[6]===1,'Cancel keeps the dictionary edit');
+ await p.control(0,103);await until(s=>samples(s)[6]===0&&samples(s)[9]===0,'explicit USERIME.DIC save');
  const expected=dictionary([['くま',['画像']]]),exported=await h.disk('hdd');assert.deepEqual(assertHddProtected(p.original,exported).files.get('WORK/USERIME.DIC'),expected);
  await p.launch('editor',1);await p.appKey(1,'F4');let s=await convert(1,'kuma','画像');assert.equal(s.appRaw[1][28],1);await pixels(1,'画像');
  await p.appKey(1,'F4');await p.appKey(1,'CTRL+A');await p.appKey(1,'BS');await p.appKey(1,'F4');await convert(1,'nihongowokakimasu','日本語を書きます');
