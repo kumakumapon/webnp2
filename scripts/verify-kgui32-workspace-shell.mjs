@@ -101,7 +101,12 @@ async function nestedFiles() {
   await launch('editor', 'KGEDIT.EXE');
   await h.key('CTRL+O');
   await text('Open / A:\\WORK');
-  await navigate('DOCS');
+  await chooseRow('DOCS');
+  for (const [id, label] of [[705, 'Name ^'], [706, 'Bytes ^'], [706, 'Bytes v']]) {
+    await button(id);
+    await h.until(s => s.canvases[0]?.buttons.some(b => b.id === id && b.text === label), label);
+  }
+  await button(701);
   await text('A:\\WORK\\DOCS');
   await chooseRow('READ.TXT');
   await button(701);
