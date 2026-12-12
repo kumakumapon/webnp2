@@ -10,7 +10,7 @@ Run（Ctrl+L）から `KGFILES.EXE` を入力しても起動できます。拡�
 
 - Filterに名前の一部を入力。英字の大小を区別せず8.3名を絞り込みます。
 - TabでFilter→一覧→Open/Back→Refresh/List→About→Closeへ移動。行をクリックして選択し、
-  EnterまたはOpenでTXTを同じキャンバスへ表示します。F2/Ctrl+KはWelcome、タスクバーは窓切替。
+  EnterまたはOpenでTXTを同じキャンバスへ表示します。F2はWelcome、Ctrl+Kはアプリ検索、タスクバーは窓切替。
 - 一覧・プレビューではカーソル、Home/End、Page Up/Downを使用できます。
   PC-98のCLR/HELP、ROLLキーに相当します。スクロールバーは矢印・ページ・つまみドラッグに対応し、
   キャンバス外でも解放できます。フォーカス変更やリサイズでドラッグを取り消します。

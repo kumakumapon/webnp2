@@ -10,6 +10,11 @@ try {
   await page.goto(new URL('help.html?lang=ja', base).href);
   for (const language of ['ja', 'en']) {
     await page.locator(`body[data-lang="${language}"] h1.lang-${language}`).waitFor();
+    const desktop = page.locator(`.lang-${language} img[src="./help/kgui32${language === 'ja' ? '' : '-en'}.png"]`);
+    await desktop.waitFor();
+    await desktop.evaluate(async (/** @type {HTMLImageElement} */ image) => image.decode());
+    const bounds = await desktop.boundingBox();
+    assert.ok(bounds && bounds.width > 0 && bounds.x >= 0 && bounds.x + bounds.width <= 390);
     const link = page.locator(`.lang-${language} a[href*="msdos4-retrobasic-"]`);
     assert.equal(await link.count(), 1);
     const target = new URL(await link.getAttribute('href'), base);

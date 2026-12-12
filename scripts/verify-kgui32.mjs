@@ -81,13 +81,34 @@ async function verifyGallery(x, y) {
  await page.screenshot({path: join(output, 'components-ja.png')});
  await key('F8');
  await galleryHeading(x, y, english);
- // The loader reserves Escape for exiting from desktop-owned windows.
+ // Keep the touch route back to the guide covered as well as F2.
  await click(x + 80, y + 242);
  await galleryHeading(x, y, guide);
  await key('G');
  await galleryHeading(x, y, english);
  await key('F2');
  await galleryHeading(x, y, launcher);
+ const selection = async column => {
+  const frame = await page.waitForFunction(({x, y, column}) => {
+   // Read the focus markers just to the left of Calculator and Clock.
+   const crop = document.createElement('canvas');
+   crop.width = 159;
+   crop.height = 1;
+   const context = crop.getContext('2d');
+   context.drawImage(document.querySelector('#canvas'), x + 13, y + 130, 159, 1, 0, 0, 159, 1);
+   return [0, 158].every((offset, index) => {
+    const [r, g, b] = context.getImageData(offset, 0, 1, 1).data;
+    return index === column ? r > g && g > b : Math.min(r, g, b) > 220;
+   });
+  }, { x, y, column }, { timeout: 15_000 });
+  await frame.dispose();
+ };
+ await selection(0);
+ await key('RIGHT');
+ await selection(1);
+ await key('ESC');
+ await selection(-1);
+ pass('F2 and arrows move the visible app selection, Escape returns to Welcome without exiting to DOS');
  pass('PEGC/Cirrus component gallery renders six button states, two-pixel focus, both icon sizes and English/Shift-JIS labels');
 }
 async function boot(mem){page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>errors.push(e.message));

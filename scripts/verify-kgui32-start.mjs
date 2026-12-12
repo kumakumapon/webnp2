@@ -29,8 +29,8 @@ async function waitForState(inspect, condition, label, timeout) {
   throw new Error(`${label}: ${JSON.stringify(state)}`);
 }
 
-// The Calculator publishes a client frame before the guest compositor renders it.
-async function renderedDigit(page, display, previous) {
+// The guest can publish a frame before the browser renders it.
+async function renderedGlyph(page, display, previous) {
   const handle = await page.waitForFunction(({ x, y, previous }) => {
     const crop = document.createElement('canvas');
     crop.width = 8;
@@ -49,6 +49,26 @@ async function renderedDigit(page, display, previous) {
   } finally {
     await handle.dispose();
   }
+}
+
+async function verifyLauncher(page, tap, { x0, y0 }, orientation) {
+  // Sample the actual icon before saving the desktop or comparing the sky
+  // with the search caption. The mouse pointer stays outside the caption.
+  await renderedGlyph(page, { x: x0 + 21, y: y0 + 122 }, null);
+  await page.screenshot({ path: join(output, `${orientation}-desktop.png`) });
+  const caption = () => page.evaluate(() => {
+    const crop = document.createElement('canvas');
+    crop.width = 128;
+    crop.height = 16;
+    crop.getContext('2d').drawImage(document.querySelector('#canvas'), 16, 39, 128, 16, 0, 0, 128, 16);
+    return crop.toDataURL();
+  });
+  const sky = await caption();
+  await tap(x0 + 96, y0 + 54);
+  await waitForState(caption, frame => frame !== sky, 'opening Find apps by touch', 15_000);
+  await page.screenshot({ path: join(output, `${orientation}-search.png`) });
+  await tap(302, 47);
+  await waitForState(caption, frame => frame === sky, 'closing search and restoring the sky', 15_000);
 }
 
 async function verifyBoot({ slot, image, viewport, lang, orientation }) {
@@ -106,7 +126,8 @@ async function verifyBoot({ slot, image, viewport, lang, orientation }) {
       box.x + x * box.width / desktop.width,
       box.y + y * box.height / desktop.height,
     );
-    // Tap the Welcome launcher and then the first digit of the native Calculator.
+    await verifyLauncher(page, tap, desktop.app, orientation);
+    // The button under the dismissed search panel must receive the next tap.
     await tap(desktop.app.x0 + 88, desktop.app.y0 + 130);
     const calculator = async () => {
       const state = await inspectClients(page);
@@ -121,13 +142,13 @@ async function verifyBoot({ slot, image, viewport, lang, orientation }) {
     const digit = frame.draws.find(d => d.text === '0');
     const display = { x: frame.origin.x + digit.x, y: frame.origin.y + digit.y };
     const seven = frame.buttons.find(b => b.id === 55);
-    const zero = await renderedDigit(page, display, null);
+    const zero = await renderedGlyph(page, display, null);
     await tap(frame.origin.x + seven.x + seven.w / 2, frame.origin.y + seven.y + seven.h / 2);
     await waitForState(calculator, app => app.value === 7 && app.frames > 1, 'entering 7 by touch', 30_000);
-    await renderedDigit(page, display, zero);
+    await renderedGlyph(page, display, zero);
     await page.screenshot({ path: join(output, `${orientation}-calculator.png`) });
     assert.deepEqual(errors, []);
-    console.log(`PASS ${video} ${slot}: ${orientation} phone boot and Calculator touch input`);
+    console.log(`PASS ${video} ${slot}: ${orientation} phone boot, launcher search and Calculator touch input`);
   } finally {
     await page.close();
   }
