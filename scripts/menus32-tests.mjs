@@ -99,8 +99,13 @@ export async function menuTests(p,video){
  const monthDrawn=(s,month)=>draws(s,0).some(d=>d.text===String(month).replace(/(\d{4})(\d{2})/,'$1-$2'));
  function calendarLayout(s){
   const frame=s.bitmaps[0].window,width=frame.w-16,height=frame.h-64;
-  return samples(s)[8]===width&&samples(s)[9]===height&&
-   draws(s,0).some(d=>d.handle===113&&d.y===height-26);
+  if(samples(s)[8]!==width||samples(s)[9]!==height)return false;
+  // The shared grid keeps a four-pixel gap and bottom inset after resizing.
+  const rowHeight=height>=188?36:28;
+  const keys=['p','t','n','q'];
+  const edge=i=>8+Math.floor(i*(width-12)/keys.length);
+  return keys.every((key,i)=>draws(s,0).some(d=>d.op===3&&d.handle===key.charCodeAt(0)&&
+   d.x===edge(i)&&d.x+d.w===edge(i+1)-4&&d.h===rowHeight&&d.y+d.h===height-4));
  }
  await welcome(292,302);
  // The retained calendar frame and the driver's window geometry are
