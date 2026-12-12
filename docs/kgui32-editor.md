@@ -21,7 +21,7 @@ KGUI32のWelcome > Editor、またはRunから `KGEDIT.EXE` で起動します�
 - XとF10は変更の破棄を確認します。D/Discardで破棄、Esc/Cancelで取り消し。
   他のアプリが既に終了を受け入れている場合、そのアプリは再起動しません。
 - EditorではCtrl+L/P/R/Eを編集側へ転送。管理はRun/Stop/Resume/End/Againボタン。
-  Endは確認なしの強制終了。F2/Ctrl+KでWelcomeへ戻れます。
+  Endは確認なしの強制終了。F2でWelcomeへ戻り、Ctrl+Kでアプリ検索を開けます。
   Ctrl+GはGUI全体の非常停止で、変更の確認をせず終了します。
 
 GUI専用4 MiB、2つの混在枠・各4 MiB、16 MiB設定を維持します。

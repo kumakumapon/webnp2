@@ -27,7 +27,9 @@ HDD起動時のEditorの保存先はA:\WORKです。拡張メモリの詳細は[
 - KGUI32のFDに収録する `KDESK.TXT` は互換起動と主要操作の早見表です。完全版は起動HDDとKDESK起動FDに収録しています。
 - FDの作業領域を確保するため、`KRESCHK.COM`・`K32MEM.EXE`・`K32CPU.COM`・`K386TEST.COM`・`XARRAY.EXE` は起動HDDとK386配布版に収録しています。ローダー診断用の `BADABI.EXE`・`BADENT.EXE`・`BADELF.EXE`・`BADOVR.EXE`・`BADSIZE.EXE`・`BADPTR32.EXE` も同じ媒体で利用できます。
 - 大きい文字はDOS端末のテキスト表示とアプリメニューにも反映します。DOS端末ではCtrl+Tabで操作ボタンに入り、Tab／Shift+TabとEnterで操作します。Escで端末の入力に戻ります。
-- WelcomeのCalculator / Clock / DOS Shell / Filesで独立アプリを起動。F2で戻ります。Ctrl+Kはアプリ検索を開きます。
+- Welcome のアイコンと名前はボタン全体をタップできます。上段の「アプリを探す」（Ctrl+K）と「メモ」（F4）も直接開けます。
+- F2 で Welcome の電卓に選択を移し、矢印でアプリを選びます。選択中のボタンには左端に縦線が付きます。Enter または空白で起動、Esc で選択を解除してウィンドウ移動に戻ります。
+- Kuma メニューや検索は右上の × で閉じます。「次へ」は最終ページから先頭へ戻ります。Tab／Shift+Tab で項目を順に選べます。
 - **New DOS 1 / 2** で空き枠にKSHを起動。既存ウィンドウは復元。
 - DOSウィンドウのRun（Ctrl+L）でコマンドを入力しEnter。実行中のルートは先にEnd。
   例: `COUNT32.EXE 1`、`VIEW32.EXE VIEWDATA.TXT`。Escで入力を取り消し。

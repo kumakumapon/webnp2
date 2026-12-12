@@ -1,7 +1,7 @@
 // Exercise native PC-98 rendering, keyboard and bus-mouse input in WebNP2.
 import assert from 'node:assert/strict';
 
-export async function verifyWindow(page, { screenshot } = {}) {
+export async function verifyWindow(page, { screenshot, withUtilities = true, forkExplorer } = {}) {
   const text = () => page.evaluate(() => window.np2debug.np2.getScreenText().text);
   const wait = needle => page.waitForFunction(
     needle => window.np2debug?.np2?.getScreenText().text.includes(needle),
@@ -35,8 +35,10 @@ export async function verifyWindow(page, { screenshot } = {}) {
       (await window.np2debug.np2.diskListFiles('fd1')).entries.map(entry => entry.name));
     const index = names.indexOf(name);
     assert.ok(index >= 0, name + ' must be on the disk');
-    await key('HOME');
-    for (let i = 0; i < index; i++) await key('DOWN');
+    // PC-98 HELP is End. Approach late entries from the last file.
+    const fromEnd = names.length - 1 - index;
+    await key(fromEnd < index ? 'HELP' : 'HOME');
+    for (let i = 0; i < Math.min(index, fromEnd); i++) await key(fromEnd < index ? 'UP' : 'DOWN');
   };
   await type('MD GUIWORK\r');
   await type('KDESK\r'); await wait('Kuma Desktop'); await title('Launcher', 3, 5);
@@ -146,19 +148,13 @@ export async function verifyWindow(page, { screenshot } = {}) {
   await cell(18, 11); await wait('PC-98 SYSTEM SETTINGS');
   await type('q'); await wait('Program returned to desktop');
   await cell(32, 0); await title('Files', 4, 9); await wait('Parent'); await key('v'); await wait('Files list view');
-  const names = await page.evaluate(async () =>
-    (await window.np2debug.np2.diskListFiles('fd1')).entries.map(entry => entry.name));
   const mouseSelect = async name => {
-    const index = names.indexOf(name);
-    assert.ok(index >= 0, name + ' must be on disk');
-    // Keyboard navigation keeps the selected list row visible; the dedicated
-    // explorer suite below tests independent mouse scrolling.
-    await key('HOME');
-    for (let i = 0; i < index; i++) await key('DOWN');
-    const row = 8 + Math.min(index, 8);
-    await page.waitForFunction(({ name, row }) => window.np2debug.np2.getScreenText().lines[row]?.includes(name),
-      { timeout: 60000 }, { name, row }).catch(async error => { console.error(await text()); throw error; });
-    return row;
+    await selectFile(name);
+    // The row depends on which end of the list we approached it from.
+    await page.waitForFunction(name => window.np2debug.np2.getScreenText().lines
+      .slice(8, 17).some(line => line.includes(name)), { timeout: 60000 }, name);
+    return page.evaluate(name => window.np2debug.np2.getScreenText().lines
+      .findIndex((line, row) => row >= 8 && row <= 16 && line.includes(name)), name);
   };
   let row = await mouseSelect('GUIWORK');
   await cell(18, row, 2); await wait('A:\\GUIWORK'); await wait('Empty directory');
@@ -171,13 +167,21 @@ export async function verifyWindow(page, { screenshot } = {}) {
   await cell(49, 0); await wait('Drag title: move');
   await capture();
   await cell(73, 0); await wait('KDESK exited.');
-  const explorerResults = await verifyExplorer(page, { screenshot: screenshot?.replace(/\.png$/, '-explorer.png') });
-  const mediaResults = await verifyMedia(page, { screenshot: screenshot?.replace(/\.png$/, '-media.png') });
+  const explorer = target => verifyExplorer(target, { screenshot: screenshot?.replace(/\.png$/, '-explorer.png') });
+  const media = () => verifyMedia(page, { screenshot: screenshot?.replace(/\.png$/, '-media.png') });
+  // Snapshot only after mouse Save and exit. Keep media, recovery and reload
+  // on the original disk. Shared callers without a fork still run in series.
+  const explorerPage = forkExplorer ? await forkExplorer(page) : page;
+  const [explorerResults, mediaResults] = explorerPage === page
+    ? [await explorer(page), await media()]
+    : await Promise.all([explorer(explorerPage).finally(() => explorerPage.close()), media()]);
+  const utilityResults = withUtilities
+    ? await verifyWindowUtilities(page, { screenshot: screenshot?.replace(/\.png$/, '-utilities.png') })
+    : [];
   return [
     ...explorerResults,
     ...mediaResults,
-    ...await verifyUtilities(page, { screenshot: screenshot?.replace(/\.png$/, '-utilities.png') }),
-    ...await verifyRedraw(page),
+    ...utilityResults,
     'KDESK PEGC 256-color graphics, CG-ROM labels, keyboard window move and resize',
     'overlapping windows, focus, minimize/restore, close and help',
     'memo CRLF save, reopen, unsaved-change cancel/discard and failed-save preservation',
@@ -185,6 +189,10 @@ export async function verifyWindow(page, { screenshot } = {}) {
     'bus-mouse pointer restoration/edge clipping; title drag, resize, close and taskbar restore',
     'mouse memo Save/Cancel/Discard, launcher, file scrolling/double-click/Open/Parent and child return',
   ];
+}
+
+export async function verifyWindowUtilities(page, options = {}) {
+  return [...await verifyUtilities(page, options), ...await verifyRedraw(page)];
 }
 
 export async function verifyMedia(page, { screenshot } = {}) {
@@ -469,6 +477,7 @@ export async function verifyExplorer(page, { screenshot } = {}) {
   const drag=async(from,to)=>{await page.evaluate(({from,to})=>window.np2debug.np2.mouseDrag(from,to),{from,to});await pause(250);};
   const read=name=>page.evaluate(async name=>Array.from(await window.np2debug.np2.diskReadFile('fd1',name)),name);
   const original=await read('NOTE.TXT');
+  assert.equal(Buffer.from(original).toString(), 'WINDOW MEMO OK\r\nSECOND LINE', 'Explorer sees the saved memo');
   // A directory longer than both viewports tests scrolling independently of
   // selection, including opening an item after the thumb has moved.
   await type('MD SCROLL\r');

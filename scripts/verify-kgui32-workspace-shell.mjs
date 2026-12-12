@@ -239,13 +239,18 @@ async function clipboardAndPins() {
   h.pass('Images share exact RGB565 pixels and Undo; pin and Alt window commands work with guest keys');
 }
 
-async function lamp(x, active) {
+async function lamp(drive, active) {
+  // Sample the four central pixels of the 6×6 status indicator. Requiring
+  // both steel and amber keeps an unrelated background or label from passing.
+  const x = {fd: 228, hdd: 254}[drive];
   const handle = await h.page().waitForFunction(({x, active}) => {
     const scratch = document.createElement('canvas');
-    scratch.width = scratch.height = 1;
+    scratch.width = scratch.height = 2;
     const pixels = scratch.getContext('2d');
-    pixels.drawImage(document.querySelector('#canvas'), x, 14, 1, 1, 0, 0, 1, 1);
-    return (pixels.getImageData(0, 0, 1, 1).data[0] >= 150) === active;
+    pixels.drawImage(document.querySelector('#canvas'), x + 2, 14, 2, 2, 0, 0, 2, 2);
+    const data = pixels.getImageData(0, 0, 2, 2).data;
+    const expected = active ? [255, 202, 112] : [56, 77, 109];
+    return data.every((value, i) => i % 4 === 3 || Math.abs(value - expected[i % 4]) <= 8);
   }, {x, active}, {polling: 50, timeout: 15000});
   await handle.dispose();
 }
@@ -255,11 +260,11 @@ async function pairedDialog() {
   await launch('editor', 'KGEDIT.EXE');
   await h.key('CTRL+O');
   await text('Open / B:\\WORK');
-  await lamp(218, false);
-  await Promise.all([lamp(218, true), button(703)]);
+  await lamp('fd', false);
+  await Promise.all([lamp('fd', true), button(703)]);
   await text('Open / A: root');
-  await lamp(244, false);
-  await Promise.all([lamp(244, true), button(703)]);
+  await lamp('hdd', false);
+  await Promise.all([lamp('hdd', true), button(703)]);
   await text('Open / B: root');
   await navigate('APPS');
   await text('Open / B:\\APPS');
