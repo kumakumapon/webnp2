@@ -15,6 +15,9 @@ const toDisk = text => sjis(text.replaceAll('\n','\r\n'));
 const editor = (s,id) => s.editors[id];
 const menuBack = 24608, menuNext = 24610, firstCommand = 24576;
 const isMenu = state => state.canvases[0]?.controls.includes(menuBack);
+const popup = s => isMenu(s) && s.layers.windows.some(w =>
+  w.kind===3 && w.owner===0 && w.id===s.canvases[0].window && w.frame?.revision) &&
+  s.primaryCanvases[0].controls.includes(602) && !s.primaryCanvases[0].controls.includes(menuBack);
 
 async function location(x, y) {
   const state = await h.inspect();
@@ -98,18 +101,31 @@ try {
   await h.page().mouse.down({button:'right'});
   await h.page().waitForTimeout(75);
   await h.page().mouse.up({button:'right'});
-  await h.until(isMenu,'Right click opens Editor commands');
+  await h.until(popup,'Right click opens an independent Editor popup');
   await h.key('ESC');
   await h.until(s=>!isMenu(s),'Context menu dismissed');
   await hold(pt.x,pt.y);
-  await h.until(isMenu,'Portrait stationary long press opens Editor commands');
+  s=await h.until(popup,'Portrait stationary long press preserves the document under a popup');
+  const sheet=s.canvases[0].window;
+  await tapButton(s.canvases[0].buttons.find(b=>b.id===24614));
+  s=await h.until(s=>popup(s)&&s.canvases[0].controls.includes(firstCommand+4)&&
+    !s.canvases[0].controls.includes(firstCommand),'Tap Edit to filter commands');
+  assert.equal(s.canvases[0].window,sheet);
+  await h.key('LEFT');
+  s=await h.until(s=>popup(s)&&s.canvases[0].controls.includes(firstCommand)&&
+    !s.canvases[0].controls.includes(menuNext),'Left switches to the four File commands');
+  assert.equal(editor(s,0).hash,fnv(dirtyFirst));
   await h.page().screenshot({path:join(output,'portrait-long-press.png')});
-  await h.key('ESC');
-  await h.until(s=>!isMenu(s),'Menu dismissed');
+  const outside=await location(-12,-10);
+  await h.page().touchscreen.tap(outside.x,outside.y);
+  s=await h.until(s=>!isMenu(s)&&!s.layers.windows.some(w=>w.id===sheet),'Tap outside dismisses popup');
+  assert.equal(editor(s,0).hash,fnv(dirtyFirst));
+  assert.equal(editor(s,0).cursor,6,'Outside tap does not reach the document');
   await h.page().setViewportSize({width:844,height:390});
   const landscape=await location(23,46);
   await hold(landscape.x,landscape.y);
-  await h.until(isMenu,'Landscape long press opens the same commands');
+  s=await h.until(popup,'Landscape long press opens the same commands');
+  assert.notEqual(s.canvases[0].window,sheet);
   await h.page().screenshot({path:join(output,'landscape-long-press.png')});
   await menuItem('Open in new window');
   await h.until(s=>editor(s,0)?.mode===1,'Pick a second document');

@@ -10,7 +10,7 @@ try {
   await page.goto(new URL('help.html?lang=ja', base).href);
   for (const language of ['ja', 'en']) {
     await page.locator(`body[data-lang="${language}"] h1.lang-${language}`).waitFor();
-    for (const example of ['kgui32', 'kgui32-editor', 'kgui32-images', 'kgui32-dictionary']) {
+    for (const example of ['kgui32', 'kgui32-editor', 'kgui32-images', 'kgui32-dictionary', 'kgui32-menu', 'kgui32-options']) {
       const file = example + (language === 'ja' ? '' : '-en') + '.png';
       const screenshot = page.locator(`.lang-${language} img[src="./help/${file}"]`);
       await screenshot.waitFor();
