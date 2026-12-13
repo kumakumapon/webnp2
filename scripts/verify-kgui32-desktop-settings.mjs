@@ -145,15 +145,33 @@ try {
   h.pass('Settings checkboxes accept taps and Space and remove the disabled EMS target');
   await tapControl(522);
   await tapControl(529);
-  await retained(0,'Wallpaper: Gradient');
+  const radio = id => h.until(s => {
+    const group = s.canvases[0]?.buttons.filter(b => [530,537,538].includes(b.id)) ?? [];
+    return group.length === 3 && group.every(b => (b.color & ~4) === 0x2768d8 + Number(b.id === id));
+  }, 'Exclusive wallpaper selection ' + id);
+  await radio(530);
+  await tapControl(537);
+  await radio(537);
+  await h.key('RIGHT');
+  await radio(538);
+  await h.key('LEFT');
+  await radio(537);
+  await tapControl(538);
+  await radio(538);
   for(const [code,label] of [
-    [530,'Wallpaper: Solid'],[530,'Wallpaper: Grid'],[531,'Keyboard: US'],
+    [531,'Keyboard: US'],
     [532,'Mouse: Slow'],[532,'Mouse: Fast'],[533,'Date: YYYY/MM/DD'],[533,'Date: DD/MM/YYYY'],
     [534,'Time: 12-hour'],[535,'Start: Files'],[535,'Start: Editor'],[535,'Start: Clock'],
   ]){
     await tapControl(code);
     await retained(0,label);
   }
+  const options = await h.inspect();
+  for (const id of [531,534]) {
+    const control = options.canvases[0].buttons.find(b => b.id === id);
+    assert.equal(control.color & ~4, 0x2768db, 'Switch on ' + id);
+  }
+  h.pass('Wallpaper radios follow arrows and taps, keyboard and time switches show the new state');
   await tapControl(526);
   await crop(first.gui.width-32,first.gui.height-40,12,3,wall);
   await crop(96,16,80,15,date);
