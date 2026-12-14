@@ -29,6 +29,10 @@ Menuの保存・復旧・終了も既存の確認、競合検査、原本／TMP�
 描画命令・イベントのABI 1は維持し、メニューは各アプリの私有CPL3メモリで処理します。
 実装・SDK契約は [MS-DOS WINDOW-MENU.md](https://github.com/kumakumapon/MS-DOS/blob/main/tools/kgui32/WINDOW-MENU.md) を参照してください。
 
+ウインドウの幅が変わると、共通グリッドが行内のボタンを再配置します。ボタン間隔は
+ゲスト画面の4ピクセルです。電卓、時計、カレンダー、Files、Editor、Images、ユーザー辞書では
+この配置を主要な操作に使用します。設定とユーザー辞書では、列数の異なる行も組み合わせます。
+
 Actionsの`practical32 / menus`は390px幅のタッチ対応ブラウザで実際のCanvasをタップし、
 両GPUの実CPU・私有PTE、メニューのタブ切替とページ送り、電卓メモリ、時計の背景進行、Editorの
 未保存確認・取消し、画像Undo、原本・媒体保持、終了後のCPU／XMS／ハンドル回収を検証します。
