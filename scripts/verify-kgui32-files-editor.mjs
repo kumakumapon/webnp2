@@ -1,5 +1,5 @@
 import {endGraphicalTask} from './kgui32-task-controls.mjs';
-// Files -> deferred native broker -> CPL3 Editor -> DOS save -> Files reopen.
+// Files -> desktop document association -> CPL3 Editor -> DOS save -> Files reopen.
 // Fixtures are prepared offline; all changes under test use native application UI.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -124,7 +124,15 @@ async function roundtrip(){
  assert.equal(s.cpu.views[1].generation,editorGeneration);assert.equal(s.cpu.views[0].generation,generation);for(const [k,v] of Object.entries(peer))assert.equal(s.editors[1][k],v);assert.equal(s.editors[1].dirty,1);assert([1,2].includes(s.cpu.views[1].state));
  await until(s=>s.canvases[0]?.texts.some(t=>t.startsWith('Both slots')),'busy retained frame');await shot('busy-dirty-editor.png');await key('ESC');
  media=await assertMedia(fixture);assert.deepEqual(media.state.files.get('WORK/NOTE.TXT'),savedUpdated);
- await end(1); // Explicit user End after checking that the refused request kept dirty text.
+ // The slots-full notice can cover the Tasks footer on PEGC. Close via the
+ // title instead, and require Editor to preserve the peer until explicit discard.
+ const active=await focus(1),bounds=active.layers.primary[1].bounds;
+ await click(bounds.x+bounds.w-14,bounds.y+15);
+ s=await until(s=>s.editors[1]?.mode===2&&s.canvases[1]?.controls.includes(801),'dirty peer requests confirmation');
+ assert.equal(s.cpu.views[1].generation,editorGeneration);
+ for(const [k,v] of Object.entries(peer))assert.equal(s.editors[1][k],v);
+ await key('d');
+ await until(s=>s.cpu.views[1].state===0,'explicit discard ends dirty peer');
  await exit(old);await assertMedia(fixture);await writeFile(join(output,'saved.thd'),media.saved);await ctx.close();
  pass('HDD Work enumeration, preview, fixed Editor launch, save, refresh and reopen; busy dirty peer retains generation, bytes and history; protected FD/APPS and full cleanup');
  const cold=await boot(media.saved);await files();await work();await linked('NOTE.TXT',savedUpdated);await end(1);await exit(cold);await assertMedia(fixture);await ctx.close();pass('cold boot retains Files-opened document and actual CPL3 Editor');

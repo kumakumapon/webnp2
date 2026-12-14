@@ -101,7 +101,7 @@ def application_hdd(root, destination, files):
         struct.pack_into('<HH', image, directory+offset+24, 0x21, cluster)
     next_cluster = 5
     entries = []
-    for index, name in enumerate(RELOCATED):
+    for index, name in enumerate((*RELOCATED, 'KGAPPS.DAT')):
         content = files[name]
         count = (len(content)+4095)//4096
         first = next_cluster
@@ -224,7 +224,10 @@ def main():
     hdd = workspace_hdd(root, destination)
     name = f'kgui32-{sha[:12]}.xdf'
     (destination/name).write_bytes(image)
-    app_hdd = application_hdd(root, destination, files)
+    registry = (source/'tools/kgui32/build/KGAPPS.DAT').read_bytes()
+    app_hdd = application_hdd(root, destination, {**files, 'KGAPPS.DAT': registry})
+    app_hdd['registry'] = {'path': 'APPS/KGAPPS.DAT', 'version': 1,
+                           'entries': (len(registry)-8)//68, 'sha256': hashlib.sha256(registry).hexdigest()}
     boot_hdd = standalone_hdd(source, destination, app_hdd, files, autoexec)
     compact_files = [(n,d) for n,d in fd_files.items() if n not in excluded and n not in RELOCATED and n not in FD_OMITTED]
     compact, compact_entries = helper.make_image(original[:1024], files['IO.SYS'],

@@ -58,6 +58,65 @@ async function end(id){
 async function launch(x,y){await key('F2');await click(x,y);}
 async function command(id,value){await launch(130,230);await until(s=>s.cpu.views[id].state!==0,'V86 command window');await end(id);await key('CTRL+L');await type(value+'\r');}
 function protectedImages(bytes,fd){const state=assertHddProtected(hdd,bytes);assert.equal(sha(fd),sha(original));return state;}
+// Install one additional launcher on a disposable copy, without rebuilding KGUI32.
+function catalogFixture(slot,label){
+ const {path,sha256,entries}=distribution.hdd.registry;
+ const originalCatalog=hdFat.files.get(path);
+ assert.equal(sha(originalCatalog),sha256);
+ assert.equal(originalCatalog.toString('ascii',0,4),'KGA1');
+ assert.equal(entries,11);
+ const bytes=Buffer.from(hdd);
+ const offset=c=>hdFat.data+(c-2)*hdFat.clusterBytes;
+ const start=offset(hdFat.chains.get(path)[0]);
+ const record=start+originalCatalog.length-4;
+ const directory=offset(hdFat.chains.get('APPS')[0]);
+ const entry=bytes.indexOf(hdFat.entries.get(path).raw,directory);
+ assert(entry>=directory&&entry<directory+hdFat.clusterBytes);
+ const source=4+slot*68;
+ originalCatalog.copy(bytes,record,source,source+68);
+ bytes[record]=entries;
+ bytes.fill(0,record+4,record+24);
+ bytes.write(label,record+4,'ascii');
+ bytes.writeUInt32LE(fnv(bytes.subarray(start,record+68)),record+68);
+ bytes.writeUInt32LE(originalCatalog.length+68,entry+28);
+ return bytes;
+}
+async function registeredHandler(){
+ const body=Buffer.from('Choose a text handler');
+ const bytes=withHddFile(catalogFixture(4,'QuickEdit'),'CHOICE.TXT',body);
+ const old=await boot(bytes);
+ await launch(268,230);
+ await until(s=>s.apps[0]?.magic===0x3246474b&&s.apps[0].frames>0,'Files for registered handler');
+ await key('CTRL+W');
+ const selected=s=>{
+  const values=s.cpu.diagnostics[0].pm32?.samples;
+  return values&&(values[9]&34)===32&&values[14]===fnv('CHOICE.TXT');
+ };
+ await until(selected,'Work TXT selected');
+ await key('CTRL+O');
+ await until(s=>selected(s)&&s.gui.app.active===2&&s.cpu.views[1].state===0,'Files waits for handler selection');
+ await click(100,144); // second matching handler
+ await until(s=>s.editors[1]?.hash===fnv(body),'tap additional TXT handler');
+ await end(1);await end(0);await exit(old);
+ const saved=assertHddProtected(bytes,await disk('hdd'));
+ assert.deepEqual(saved.files.get('WORK/CHOICE.TXT'),body);
+ await ctx.close();pass('Files uses both TXT registrations and opens the selected document unchanged');
+}
+async function registeredApp(){
+ const bytes=catalogFixture(0,'QuickCalc');
+ const old=await boot(bytes);
+ await key('CTRL+K');await type('quickcalc');await key('ENTER');
+ await until(s=>s.apps[0]?.magic===0x3243474b&&s.apps[0].frames>0,'HDD-only search registration');
+ await type('6*7=');
+ await until(s=>s.apps[0]?.value===42,'registered calculator accepts input');
+ await end(0);
+ const generation=(await inspect()).cpu.views[0].generation;
+ await launch(320,118);
+ await until(s=>s.cpu.views[0].generation>generation&&s.apps[0]?.magic===0x3243474b&&s.apps[0].frames>0,'additional Welcome launcher button');
+ await end(0);await exit(old);
+ assertHddProtected(bytes,await disk('hdd'));assert.equal(sha(await disk('fd1')),sha(original));await ctx.close();
+ pass('An additional APPS record launches by search and by tap without changing the FD');
+}
 async function shipped(){
  let old=await boot();await launch(118,192);await type('6*7=');let s=await until(s=>s.apps[0]?.magic===0x3243474b&&s.apps[0].value===42,'HDD calculator 42');
  await launch(268,192);s=await until(s=>s.apps[1]?.magic===0x324b474b&&s.apps[1].frames>0,'HDD clock');const seconds=s.apps[1].seconds;
@@ -97,6 +156,8 @@ async function standalone(){
  const old=await boot(null,legacy);await editor();location(await inspect(),0,0,false);await exit(old);assert.equal(sha(await disk('fd1')),sha(legacy));await ctx.close();pass('explicit standalone FD compatibility still launches Editor without HDD');
 }
 try{
+ if(only==='all'||only==='shipped'||only==='registry')await registeredApp();
+ if(only==='all'||only==='handler')await registeredHandler();
  if(only==='all'||only==='shipped')await shipped();
  if(only==='all'||only==='text')await textApps();
  for(const kind of ['missing','corrupt','missing-hdd','foreign'])if(only==='all'||only===kind)await rejection(kind);
