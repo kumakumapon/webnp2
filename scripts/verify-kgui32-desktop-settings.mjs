@@ -180,14 +180,6 @@ try {
   await retained(0,'Desktop preferences');
   await tapControl(527);
   await tapControl(519);await gone(0);
-  await hostByte(253,0);
-  let gui=await h.guiUntil(a=>a.frames,'relative mouse ready');
-  const previous=gui.app.mx,direction=previous+18<gui.width?1:-1;
-  await h.page().evaluate(dx=>window.Module.ccall('webnp2_mouse_move',null,['number','number'],[dx,0]),9*direction);
-  await h.guiUntil(a=>a.mx===previous+18*direction,'2x relative mouse movement');
-  await h.page().evaluate(()=>window.np2debug.np2.mouseHome());
-  h.pass('Legacy preferences load, new wallpaper applies, and landscape taps still work at 2x relative speed');
-
   await launch('editor','KGEDIT.EXE');
   await h.open(0,'NOTE.TXT');
   await h.key('HELP');
@@ -222,6 +214,27 @@ try {
                 'US keyboard produces @ for Shift+2');
   await h.save(0,Buffer.from('note@'));
   await toastColor(true);
+  const unread=await crop(282,5,38,21);
+  const background=await crop(18,38,120,16);
+  await tap(302,16);
+  await crop(18,38,120,16,background);
+  await tap(112,108);
+  await crop(282,5,38,21,unread);
+  await h.page().screenshot({path:join(output,'notification-center.png')});
+  const row=await crop(19,105,8,9);
+  await tap(275,107);
+  await crop(19,105,8,9,row);
+  await h.key('ESC');
+  h.pass('Notification center marks a save as read and deletes it');
+  // Direct relative input and mouseHome bypass the touch tracker's position.
+  await hostByte(253,0);
+  let gui=await h.guiUntil(a=>a.frames,'relative mouse ready');
+  const previous=gui.app.mx,direction=previous+18<gui.width?1:-1;
+  await h.page().evaluate(dx=>window.Module.ccall('webnp2_mouse_move',null,['number','number'],[dx,0]),9*direction);
+  await h.guiUntil(a=>a.mx===previous+18*direction,'2x relative mouse movement');
+  await h.page().evaluate(()=>window.np2debug.np2.mouseHome());
+  h.pass('Legacy preferences load, new wallpaper applies, and landscape taps still work at 2x relative speed');
+
   const away=await crop(148,0,32,15);
   await h.key('F4');
   await h.until(s=>s.imes[0]?.scheme===1,'Editor IME active');

@@ -273,7 +273,7 @@ def main():
                         'shift_jis_output':True,'pc98_attributes':True,'blink':True,'diagnostic':'TERM98.COM'},
         'shortened_base_guides':['K386.TXT'],
         'shortened_fd_guides':['KDESK.TXT'],
-        'fd_color_chart':{'name':'COLORS.BMP','width':128,'height':80},
+        'fd_color_chart':{'name':'COLORS.BMP','width':96,'height':64},
         'shared_kdesk_image':{'file':'WORK/KGCLIP.BMP','verified_hdd':True,'max_width':256,'max_height':192,'pixel_format':'RGB565 in BMP24'},
         'shared_kdesk_text':{'file':'WORK/KGTEXT.TXT','verified_hdd':True,'encoding':'shift-jis','max_bytes':1024},
         'practical_sdk':{'version':1,'abi':258,'resource_descriptor':'K32RES01','private_bytes':4194304,'stack_min_bytes':4096,'stack_max_bytes':262144,'guard_pages':1,'diagnostic':'PRACT32.EXE','diagnostic_stack_bytes':65536,'min_heap_bytes':1048576},
