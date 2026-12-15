@@ -2050,16 +2050,6 @@ function init(): void {
           }
         });
       },
-      onTouchDragStart: () =>
-        queueTouchOp(async () => {
-          await trackSettle();
-          coreMouseButton(0, 1);
-        }),
-      onTouchDragEnd: () =>
-        queueTouchOp(async () => {
-          await trackSettle();
-          coreMouseButton(0, 0);
-        }),
       onInsertFd: (drive, file) => void handleInsertFd(drive, file),
       onInsertFreeDos: () => void handleInsertFreeDos(),
       onEjectFd: (drive) => void handleEjectFd(drive),

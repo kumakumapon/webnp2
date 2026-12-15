@@ -93,10 +93,6 @@ export interface PlayerCallbacks {
   onTrackpadStrokeEnd: () => void;
   /** canvasへのタッチ操作: 短いタップ=クリック(button: 0=左/1=右)。 */
   onTouchClick: (x: number, y: number, button: 0 | 1) => void;
-  /** canvasへの長押し開始(左ドラッグ開始)。 */
-  onTouchDragStart: () => void;
-  /** canvasへの長押し終了(左ドラッグ終了)。 */
-  onTouchDragEnd: () => void;
   onInsertFd: (drive: 1 | 2, file: File) => void;
   /** FDD1スロットの「FreeDOS(98) 挿入」ボタン押下時。同梱イメージをfetchして挿入する。 */
   onInsertFreeDos: () => void;
@@ -2570,6 +2566,7 @@ export function buildPlayerUI(
     startT: number;
     moved: boolean;
     drag: boolean;
+    origin: { x: number; y: number };
     lastGX: number;
     lastGY: number;
     twoFinger: boolean;
@@ -2600,6 +2597,7 @@ export function buildPlayerUI(
           startT: performance.now(),
           moved: false,
           drag: false,
+          origin: g,
           lastGX: g.x,
           lastGY: g.y,
           twoFinger: false,
@@ -2613,7 +2611,7 @@ export function buildPlayerUI(
             if (callbacks.onKguiGesture?.()) touchState.held = true;
             else {
               touchState.drag = true;
-              callbacks.onTouchDragStart();
+              callbacks.onMouseButton(0, true);
             }
           }
         }, 450);
@@ -2636,7 +2634,9 @@ export function buildPlayerUI(
         state.moved = true;
         if (state.held && !state.twoFinger) {
           state.drag = true;
-          callbacks.onTouchDragStart();
+          // Queue the press at the held item before tracking the drop target.
+          callbacks.onMouseTrack(state.origin.x, state.origin.y);
+          callbacks.onMouseButton(0, true);
         }
         if (!state.drag) clearTimeout(state.lpTimer);
       }
@@ -2656,7 +2656,7 @@ export function buildPlayerUI(
       if (e.touches.length > 0) return; // まだ指が残っている
       clearTimeout(state.lpTimer);
       const dur = performance.now() - state.startT;
-      if (state.drag) callbacks.onTouchDragEnd();
+      if (state.drag) callbacks.onMouseButton(0, false);
       else if (state.held && !state.moved && !state.twoFinger) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
       else if (state.twoFinger && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
       else if (!state.moved && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 0);
@@ -2668,7 +2668,7 @@ export function buildPlayerUI(
     const state = touchState;
     if (!state) return;
     clearTimeout(state.lpTimer);
-    if (state.drag) callbacks.onTouchDragEnd();
+    if (state.drag) callbacks.onMouseButton(0, false);
     touchState = null;
   });
   btnSaveState.addEventListener('click', () => callbacks.onSaveState());

@@ -261,6 +261,85 @@ async function preferences() {
   await h.until(s => s.cpu.views[0].state === 0, 'Settings closed');
 }
 
+async function dropFile(name, operation) {
+  const s = await h.until(s => s.canvases[0]?.controls.includes(468) &&
+    [name, 'BOX'].every(label => s.canvases[0].draws.some(d => d.text === label)), 'Icon for '+name);
+  const origin=h.canvasOrigin(s,0);
+  const canvas=h.page().locator('#canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box=await canvas.boundingBox();
+  function position(label) {
+    const d=s.canvases[0].draws.find(d=>d.text===label);
+    assert(d,label);
+    return {x:box.x+(origin.x+d.x+12)*box.width/s.gui.width,
+            y:box.y+(origin.y+d.y+8)*box.height/s.gui.height};
+  }
+  const cdp=await h.page().context().newCDPSession(h.page());
+  try {
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[position(name)]});
+    await h.page().waitForTimeout(610);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[position('BOX')]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  } finally {await cdp.detach();}
+  await waitText('Copy or move?');
+  await waitText('BOX\\'+name);
+  if(operation==='cancel'){
+    await tapControl(411);
+    await h.until(s => s.canvases[0]?.controls.includes(468), 'Drop cancelled and icons restored');
+    return;
+  }
+  await tapControl(operation==='move'?405:404);
+  await waitText(operation==='move'?'Moved':'Copied');
+}
+
+async function managers(disk) {
+  const body=Buffer.from('Drag this file');
+  const fixture=withHddFile(withHddFile(disk,'KEEP.TXT',body),'MOVE.TXT',body);
+  const vector=await h.bootHdd(fixture);
+  await find('files');await owned('KGFILES.EXE');
+  await tapControl(104);
+  await waitText('KEEP.TXT');
+  await tapControl(106);
+  await tapControl(403);
+  await waitText('New folder');
+  await h.type('BOX');
+  await tapControl(410);
+  await waitText('Folder created');
+  await tapControl(468);
+  await dropFile('KEEP.TXT','cancel');
+  await dropFile('KEEP.TXT','copy');
+  await h.page().setViewportSize({width:844,height:390});
+  await dropFile('MOVE.TXT','move');
+  await h.key('CTRL+B');
+  await waitText('KEEP.TXT ');
+  h.pass('Touch copy and move in the icon grid, return to details');
+  await find('editor');await owned('KGEDIT.EXE',1);
+  await h.type('draft');
+  await h.until(s=>s.editors[1]?.dirty,'Dirty editor');
+  async function endEditor(){
+    const {gui}=await h.inspect();
+    await h.click(201,gui.height-16);
+    const system=await h.guiUntil(a=>a.active===1,'System focused');
+    await h.click(system.app.x1+80,system.app.y1+42);
+    await h.guiUntil(a=>a.heartbeat>=system.app.heartbeat+6,'Manager rows presented');
+    await h.page().screenshot({path:join(output,'task-manager.png')});
+    await h.click(274,144);
+    await h.click(98,109);
+    await h.until(s=>s.editors[1]?.mode===2,'End offers to save the modified document');
+  }
+  await endEditor();
+  await h.key('ESC');
+  await h.until(s=>s.editors[1]?.mode===0&&s.editors[1].dirty,'Cancellation preserves edits');
+  await endEditor();
+  await h.control(1,801);
+  await h.until(s=>s.cpu.views[1].state===0&&s.bridge.tokens[0],'Only Editor ended');
+  await h.exit(vector);
+  const saved=assertHddProtected(fixture,await h.disk('hdd'));
+  for(const path of ['KEEP.TXT','BOX/KEEP.TXT','BOX/MOVE.TXT'])assert.deepEqual(saved.files.get('WORK/'+path),body);
+  assert(!saved.files.has('WORK/MOVE.TXT'));
+  h.pass('Task manager negotiates unsaved changes and targets the selected slot');
+}
+
 async function pairedDrives() {
   const vector = await h.boot(h.hdd);
   await find('files');
@@ -323,6 +402,8 @@ try {
   h.pass('Cold HDD boot restores Calculator layout and the saved Japanese input preference');
   await h.closeContext();
   await pairedDrives();
+  await h.closeContext();
+  await managers(disk);
   await h.finish();
 } catch (error) {
   await h.fail(error);
