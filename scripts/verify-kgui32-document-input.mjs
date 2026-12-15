@@ -128,7 +128,8 @@ try {
   assert.notEqual(s.canvases[0].window,sheet);
   await h.page().screenshot({path:join(output,'landscape-long-press.png')});
   await menuItem('Open in new window');
-  await h.until(s=>editor(s,0)?.mode===1,'Pick a second document');
+  await h.until(s=>editor(s,0)?.mode===1&&s.layers.windows.some(w=>w.owner===0&&w.kind===2&&
+    w.title==='Open in new window'&&w.frame?.revision)&&s.primaryCanvases[0].controls.includes(602),'Pick a second document in a child dialog');
   await h.type('SECOND.TXT');
   await h.key('TAB');
   await h.key('ENTER');
@@ -151,6 +152,41 @@ try {
   await h.exit(vector);
   await h.unchangedFd();
   h.pass('Independent document undo, Japanese wrapping, wheel, double click, right click and long press in both orientations');
+  await h.closeContext();
+  const filesBoot=await h.bootHdd(fixture);
+  await h.key('CTRL+K');await h.type('files');await h.key('ENTER');
+  await h.until(s=>s.canvases[0]?.controls.includes(104),'Files ready');
+  await h.key('CTRL+W');
+  s=await h.until(s=>s.canvases[0]?.draws.some(d=>d.text.includes('SECOND.TXT')),'Two Work documents');
+  const row=s.canvases[0].draws.find(d=>d.text.includes('SECOND.TXT'));
+  const spot=await location(45,row.y+8);
+  await hold(spot.x,spot.y);
+  const actions=s=>isMenu(s)&&s.canvases[0].texts.includes('SECOND.TXT')&&
+    s.layers.windows.some(w=>w.owner===0&&w.kind===3&&w.frame?.revision);
+  s=await h.until(actions,'Long press targets second file without a prior tap');
+  await h.guiUntil(a=>a.heartbeat>=s.gui.app.heartbeat+4,'File menu composed');
+  await h.page().screenshot({path:join(output,'file-actions.png')});
+  await menuItem('Properties');
+  await h.until(s=>s.canvases[0]?.texts.includes('Properties')&&s.canvases[0].texts.includes('SECOND.TXT'),'Second file metadata');
+  await h.key('ESC');
+  await h.key('CTRL+Y');await h.until(actions,'Keyboard opens row actions');
+  await menuItem('Rename');
+  await h.until(s=>s.canvases[0]?.controls.includes(410)&&s.canvases[0].texts.some(t=>t.includes('SECOND.TXT')),'Manager confirms the targeted file');
+  await h.key('ESC');
+  await h.until(s=>s.canvases[0]?.controls.includes(406),'Rename cancelled');
+  await h.key('CTRL+Y');await h.until(actions,'Manager retains the selected file');
+  await menuItem('Copy');
+  await h.until(s=>s.canvases[0]?.controls.includes(410)&&s.canvases[0].texts.includes('Copy to Work path'),'Copy prompts for a destination');
+  await h.key('ESC');
+  await h.key('CTRL+Y');await h.until(actions,'Copy cancelled');
+  await menuItem('Delete');
+  await h.until(s=>s.canvases[0]?.controls.includes(410),'Trash requires confirmation');
+  await h.key('ESC');
+  await h.key('CTRL+Y');await h.until(actions,'Deletion cancelled');
+  await menuItem('Open');
+  await h.until(s=>editor(s,1)?.hash===secondHash,'Open selected document after cancellation');
+  await h.exit(filesBoot);
+  h.pass('Files row actions respect selection and confirmation');
   await h.finish();
 } catch (error) {
   await h.fail(error);

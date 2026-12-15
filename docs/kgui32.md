@@ -18,6 +18,8 @@ HDD起動時のEditorの保存先はA:\WORKです。拡張メモリの詳細は[
 - Alt+Tab（PC-98のGRPH+Tab）と一覧のタップで切り替えます。Alt+矢印で左右への配置、最大化・復元ができ、Alt+F4で閉じます。再起動時は未保存のアプリを順に確認します。
 - Filesの **Drives** でドライブパネルを開き、Work・A:・認識済みの対応HDDを選びます。ここでシステムファイルの表示も切り替えられます。パンくずはタップまたはTabとEnterで移動できます。Workの **TMP** ではサブフォルダを移動し、最大1 MiBのShift-JIS TXTやBMPを読み取り専用で確認できます。TXTはPage Up／Downでページ送りし、Ctrl+Fまたは「検索」で文字列を探せます。**Recover** はTMPフォルダ全体を別名で復旧します。
 - EditorとImagesは共通ダイアログでドライブやフォルダを移動でき、Work内のサブフォルダに保存できます。ImagesのCtrl+C／Ctrl+Vは、同じKGUI32セッションのウィンドウ間で最大128×128の画像を共有します。
+- Editor と Images では、メニューの「別のウィンドウで開く」（Ctrl+Shift+O）から TXT／BMP を選びます。Editor は「ツール」からも開けます。元の文書に未保存の変更があっても保持し、ウィンドウごとに編集・保存・取り消しができます。通常の Ctrl+O は現在の文書を切り替えます。
+- Files では、一覧の行を長押しまたは右クリックすると、その項目の名前と操作が表示されます。キー操作は選択後に Ctrl+Y、上下キー、Enter です。プロパティで種類・サイズ・更新日時・DOS属性を確認できます。Work の書き込み可能な項目では名前変更・コピー・削除も選べます。「次へ」で続きの操作を表示し、Esc で閉じます。削除は確認後にごみ箱へ移します。
 - EditorとImagesの「名前を付けて保存」と保存確認は、編集中の内容を表示したまま別ウィンドウで操作できます。EditorのIME候補はポップアップに表示します。外側をタップすると、入力中の読みを保持して候補一覧を閉じます。
 - Settingsの **Desktop preferences** でコントラスト、日英、IMEの既定値、文字サイズを保存できます。大きい文字はFiles、Calculatorの結果、Calendar、Imagesのファイル名、ユーザー辞書にも適用します。Calculator・Clock・Calendar・ユーザー辞書の操作は Tab／Shift+Tab とEnterに対応します。上部バーのFD・HDDは、ファイルブローカー経由の操作を表示します。
 - ImagesとKDESKの画像ウィンドウは、Ctrl+B／Ctrl+Jまたはメニューの操作で、対応HDDの `WORK/KGCLIP.BMP` を共有します。最大256×192のRGB565相当の色を保持します。KGUI32のEditorは Ctrl+Shift+B／Ctrl+Shift+J、KDESKのText Editorは Ctrl+B／Ctrl+Jで、`WORK/KGTEXT.TXT` に最大1,024バイトのShift-JIS文字列を共有します。
