@@ -202,9 +202,25 @@ async function imagePicker() {
   await h.until(s => !s.canvases[0]?.controls.includes(701) && s.canvases[0]?.controls.includes(19), 'Bitmap opened');
   await h.key('CTRL+SHIFT+S');
   let s = await h.until(s => s.canvases[0]?.controls.includes(701), 'Shared BMP Save As');
+  assert(s.layers.windows.some(w=>w.kind===2&&w.owner===0&&w.title==='Save As'));
+  assert(s.primaryCanvases[0].controls.includes(19));
   await h.input(0, 32, s.canvases[0].height - 65, 'PICKED.BMP', 12);
   await button(701);
   await waitText('Saved to Work');
+  await button(105); // Invert the first image only.
+  await waitText('Modified');
+  await h.key('CTRL+SHIFT+O');
+  await h.until(s=>s.layers.windows.some(w=>w.kind===2&&w.owner===0&&w.title==='Open in new window'&&w.frame?.revision),'New BMP child picker');
+  await h.type('PICKED');await h.key('TAB');await h.key('ENTER');
+  await owned('KGIMAGE.EXE',1);
+  s=await h.until(s=>s.canvases[1]?.controls.includes(19)&&s.canvases[0]?.texts.some(t=>t.includes('Modified')),'Second image leaves original dirty');
+  assert.notEqual(s.cpu.views[0].cr3,s.cpu.views[1].cr3);
+  await h.key('Q');await h.until(s=>s.cpu.views[1].state===0,'Close second image only');
+  await h.focus(0);await h.key('Q');
+  await h.until(s=>s.layers.windows.some(w=>w.kind===2&&w.owner===0&&w.title==='Unsaved image'&&w.frame?.revision),'Independent close confirmation');
+  await h.key('ESC');await waitText('Modified');
+  await button(117); // Undo
+  await h.until(s=>!s.canvases[0]?.texts.some(t=>t.includes('Modified')),'First image undo');
   await h.key('Q');
   await h.until(s => s.cpu.views[0].state === 0, 'Images closed');
   h.pass('Images uses the shared open/save picker and publishes a new BMP in Work');
