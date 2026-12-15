@@ -59,7 +59,7 @@ async function launch(x,y){await key('F2');await click(x,y);}
 async function command(id,value){await launch(130,230);await until(s=>s.cpu.views[id].state!==0,'V86 command window');await end(id);await key('CTRL+L');await type(value+'\r');}
 function protectedImages(bytes,fd){const state=assertHddProtected(hdd,bytes);assert.equal(sha(fd),sha(original));return state;}
 // Install one additional launcher on a disposable copy, without rebuilding KGUI32.
-function catalogFixture(slot,label){
+function catalogFixture(slot,label,total=12){
  const {path,sha256,entries}=distribution.hdd.registry;
  const originalCatalog=hdFat.files.get(path);
  assert.equal(sha(originalCatalog),sha256);
@@ -68,22 +68,28 @@ function catalogFixture(slot,label){
  const bytes=Buffer.from(hdd);
  const offset=c=>hdFat.data+(c-2)*hdFat.clusterBytes;
  const start=offset(hdFat.chains.get(path)[0]);
- const record=start+originalCatalog.length-4;
+ assert(8+68*total<=hdFat.clusterBytes);
+ for(let i=entries;i<total-1;i++){
+  const at=start+4+i*68;
+  originalCatalog.copy(bytes,at,4,72);
+  bytes[at]=i;
+ }
+ const record=start+4+(total-1)*68;
  const directory=offset(hdFat.chains.get('APPS')[0]);
  const entry=bytes.indexOf(hdFat.entries.get(path).raw,directory);
  assert(entry>=directory&&entry<directory+hdFat.clusterBytes);
  const source=4+slot*68;
  originalCatalog.copy(bytes,record,source,source+68);
- bytes[record]=entries;
+ bytes[record]=total-1;
  bytes.fill(0,record+4,record+24);
  bytes.write(label,record+4,'ascii');
  bytes.writeUInt32LE(fnv(bytes.subarray(start,record+68)),record+68);
- bytes.writeUInt32LE(originalCatalog.length+68,entry+28);
+ bytes.writeUInt32LE(8+68*total,entry+28);
  return bytes;
 }
 async function registeredHandler(){
  const body=Buffer.from('Choose a text handler');
- const bytes=withHddFile(catalogFixture(4,'QuickEdit'),'CHOICE.TXT',body);
+ const bytes=withHddFile(catalogFixture(4,'QuickEdit',20),'CHOICE.TXT',body);
  const old=await boot(bytes);
  await launch(268,230);
  await until(s=>s.apps[0]?.magic===0x3246474b&&s.apps[0].frames>0,'Files for registered handler');
@@ -97,8 +103,23 @@ async function registeredHandler(){
  await until(s=>selected(s)&&s.gui.app.active===2&&s.cpu.views[1].state===0,'Files waits for handler selection');
  await click(100,144); // second matching handler
  await until(s=>s.editors[1]?.hash===fnv(body),'tap additional TXT handler');
- await end(1);await end(0);await exit(old);
- const saved=assertHddProtected(bytes,await disk('hdd'));
+ await end(1);await end(0);
+ await click(42,16);await click(275,75);await click(111,74);
+ await click(100,144);
+ await page.screenshot({path:join(output,'app-default.png')});
+ await key('ESC');await exit(old);
+ const updated=await disk('hdd');
+ const saved=assertHddProtected(bytes,updated);
+ assert.equal((saved.files.get('WORK/KGUIPINS.DAT').readUInt32LE(4)>>>20)&31,20);
+ await ctx.close();
+ const again=await boot(updated);
+ await launch(268,230);
+ await until(s=>s.apps[0]?.magic===0x3246474b&&s.apps[0].frames>0,'Files after reboot');
+ await key('CTRL+W');await until(selected,'Work TXT after reboot');
+ await key('CTRL+O');
+ await until(s=>s.editors[1]?.hash===fnv(body),'preferred handler skips chooser after reboot');
+ await end(1);await end(0);await exit(again);
+ assertHddProtected(updated,await disk('hdd'));
  assert.deepEqual(saved.files.get('WORK/CHOICE.TXT'),body);
  await ctx.close();pass('Files uses both TXT registrations and opens the selected document unchanged');
 }
