@@ -324,12 +324,15 @@ async function desktopTools(disk) {
     return b?.x === x && b.y === y && b.w === w && b.h === hgt;
   }, 'Quarter at '+x+','+y);
   await at(8,40);
-  await h.until(s => s.canvases[0]?.width === 480 && s.canvases[0].height === 240, 'Quarter viewport');
-  await tap(8+161,40+hgt-18); // scroll right to the display toggle
-  await h.guiUntil(a => Math.abs(a.mx-169) <= 3 && Math.abs(a.my-(hgt+22)) <= 3, 'Scroll target');
-  await h.page().waitForTimeout(240);
+  await h.until(s => s.canvases[0]?.width === Math.max(344,w-16) &&
+    s.canvases[0].height === Math.max(168,hgt-64), 'Quarter reflow');
+  if (width === 640) {
+    await tap(8+161,40+hgt-18);
+    await h.guiUntil(a => Math.abs(a.mx-169) <= 3 && Math.abs(a.my-(hgt+22)) <= 3, 'Scroll target');
+    await h.page().waitForTimeout(240);
+  }
   await tap(8+w-60,40+30+38);
-  await h.until(s => s.canvases[0]?.buttons.some(b => b.id === 468 && b.text === 'Details'), 'Panned button hit');
+  await h.until(s => s.canvases[0]?.buttons.some(b => b.id === 468 && b.text === 'Details'), 'Compact button hit');
   await h.page().screenshot({path:join(output,'quarter-files.png')});
   await touchDrag(initial.gui, {x:116,y:54}, {x:14,y:height/2});
   await h.until(s => s.layers.primary[0].bounds.h === height-80 && s.layers.primary[0].bounds.w === w, 'Drag to left edge');
@@ -343,6 +346,22 @@ async function desktopTools(disk) {
     return b && ['x','y','w','h'].every(k => b[k] === original[k]);
   }, 'Previous placement restored');
   await choose(8);
+  await h.until(s => s.canvases[0]?.controls.includes(468), 'Files after capture');
+  await h.end(0);
+  await find('images');
+  await owned('KGIMAGE.EXE');
+  await h.key('CTRL+W');
+  await waitText('Work /');
+  await h.input(0,32,16,'SHOT003.BMP',12);
+  await button(111);
+  await waitText('Preview /');
+  await h.shot('capture-preview.png');
+  await button(19);
+  await h.until(s => s.canvases[0]?.controls.includes(701), 'Preview Save As');
+  await button(701);
+  await waitText('Saved to Work');
+  await button(111);
+  await waitText('100%');
   await h.exit(vector);
   const saved = assertHddProtected(fixture, await h.disk('hdd'));
   assert.deepEqual(saved.files.get('WORK/SHOT001.BMP'),keep);
@@ -361,6 +380,25 @@ async function desktopTools(disk) {
     assert.equal(data.length,offset+((x*bytes+3)&~3)*y);
     assert.ok(new Set(data.subarray(offset)).size > 5);
     assert.ok(!saved.files.has('WORK/'+name+'.TMP'));
+  }
+  const small = saved.files.get('WORK/SMALL.BMP');
+  assert.ok(small);
+  assert.equal(small.readUInt32LE(18),320);
+  assert.equal(small.readUInt32LE(22),height*320/width);
+  assert.equal(small.readUInt16LE(28),24);
+  assert.ok(!saved.files.has('WORK/SMALL.TMP'));
+  const source = saved.files.get('WORK/SHOT003.BMP');
+  const rows = small.readUInt32LE(22);
+  const offset = source.readUInt32LE(10);
+  // Both images store rows bottom-up. Compare in RGB565, the editor's working format.
+  const rgb = (data,i) => (data[i+2]>>3)<<11 | (data[i+1]>>2)<<5 | data[i]>>3;
+  for (let y=0; y<rows; y++) {
+    const base = (height-1-Math.floor(y*height/rows))*width;
+    for (let x=0; x<320; x++) {
+      const i = base+Math.floor(x*width/320);
+      const color = video === 'pegc' ? rgb(source,54+4*source[offset+i]) : source.readUInt16LE(offset+2*i);
+      assert.equal(rgb(small,54+3*((rows-1-y)*320+x)),color);
+    }
   }
   h.pass('Quarter placement, restore and non-overwriting window and desktop BMP captures');
 }
