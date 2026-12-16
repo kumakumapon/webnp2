@@ -44,7 +44,13 @@ async function runtime(){
  s=await progress(s,[0,1,3]);assert.equal(s.slots[2].counter,counter);await h.key('CTRL+R');await until(s=>s.slots[2].state===1&&s.slots[2].counter!==counter,'resume slot 3');
  await stop(3);s=await run(3,'FAULT32.EXE');s=await until(s=>s.slots[3].state===4&&s.slots[3].pm.handle===0&&s.slots[3].pm.openFiles===0,'fourth slot protected fault');
  assert(s.events.some(e=>e.session===3&&e.type===3&&e.generation===s.slots[3].generation));await progress(s,[0,1,2]);pass('Third-slot pause/resume and fourth-slot fault reclaim their own resources while all peers continue');
- await h.key('F2');await h.key('S');await until(s=>s.slots.every(v=>v.state===0),'stop all owned workers');
+ const faultGeneration=s.slots[3].generation;
+ await h.key('F2');await h.key('S');
+ s=await until(s=>s.slots.slice(0,3).every(v=>v.state===0),'stop the three remaining CPU test workers');
+ assert.equal(s.slots[3].generation,faultGeneration);
+ assert.equal(s.slots[3].state,4);
+ await stop(3);
+ pass('Stopping CPU tests preserves the replacement task and its fault until explicitly cleared');
  for(let id=0;id<4;id++)await run(id,'COUNTER.EXE');
  s=await until(s=>s.slots.every(v=>v.kind===0&&v.state===1&&v.counter>0&&v.screen.includes('V86 COUNTER')),'four V86 counters');separate(s);for(const v of s.slots)assert(v.frame.eflags&0x20000);
  await progress(s,[0,1,2,3]);await h.shot('four-v86.png');pass('All four V86 banks preserve private CPU frames, RAM, generation and concurrent counter progress');
