@@ -292,6 +292,61 @@ async function dropFile(name, operation) {
   await waitText(operation==='move'?'Moved':'Copied');
 }
 
+async function desktopTools(disk) {
+  const keep = Buffer.from('existing capture');
+  const fixture = withHddFile(disk, 'SHOT001.BMP', keep);
+  const vector = await h.bootHdd(fixture);
+  await find('files');
+  const initial = await owned('KGFILES.EXE');
+  const {width, height} = initial.gui;
+  const original = initial.layers.primary[0].bounds;
+  async function choose(i) {
+    for (const [x,y] of [[36,16], [210,46], [82+150*(i%2),88+50*Math.floor(i/2)]]) {
+      await tap(x,y);
+      // The touch queue moves the guest pointer over several frames before clicking.
+      await h.guiUntil(a => Math.abs(a.mx-x) <= 3 && Math.abs(a.my-y) <= 3, 'Desktop target ' + i);
+      await h.page().waitForTimeout(240); // Allow the press and release pulse to finish.
+    }
+  }
+  await choose(4);
+  const w = (width-24)/2, hgt = (height-88)/2;
+  const at = (x,y) => h.until(s => {
+    const b = s.layers?.primary[0]?.bounds;
+    return b?.x === x && b.y === y && b.w === w && b.h === hgt;
+  }, 'Quarter at '+x+','+y);
+  await at(8,40);
+  await h.page().setViewportSize({width:844,height:390});
+  await choose(7);
+  await at(width-8-w,height-40-hgt);
+  await choose(9);
+  await choose(0);
+  await h.until(s => {
+    const b = s.layers?.primary[0]?.bounds;
+    return b && ['x','y','w','h'].every(k => b[k] === original[k]);
+  }, 'Previous placement restored');
+  await choose(8);
+  await h.exit(vector);
+  const saved = assertHddProtected(fixture, await h.disk('hdd'));
+  assert.deepEqual(saved.files.get('WORK/SHOT001.BMP'),keep);
+  for (const [name,x,y] of [['SHOT002',w,hgt],['SHOT003',width,height]]) {
+    const data = saved.files.get('WORK/'+name+'.BMP');
+    assert.ok(data,name);
+    assert.equal(data.toString('ascii',0,2),'BM');
+    const bytes = video === 'pegc' ? 1 : 2;
+    const offset = bytes === 1 ? 1078 : 66;
+    assert.equal(data.readUInt32LE(2),data.length);
+    assert.equal(data.readUInt32LE(10),offset);
+    assert.equal(data.readUInt32LE(18),x);
+    assert.equal(data.readUInt32LE(22),y);
+    assert.equal(data.readUInt16LE(28),bytes*8);
+    assert.equal(data.readUInt32LE(30),bytes === 1 ? 0 : 3);
+    assert.equal(data.length,offset+((x*bytes+3)&~3)*y);
+    assert.ok(new Set(data.subarray(offset)).size > 5);
+    assert.ok(!saved.files.has('WORK/'+name+'.TMP'));
+  }
+  h.pass('Quarter placement, restore and non-overwriting window and desktop BMP captures');
+}
+
 async function managers(disk) {
   const body=Buffer.from('Drag this file');
   const fixture=withHddFile(withHddFile(disk,'KEEP.TXT',body),'MOVE.TXT',body);
@@ -404,6 +459,8 @@ try {
   await pairedDrives();
   await h.closeContext();
   await managers(disk);
+  await h.closeContext();
+  await desktopTools(disk);
   await h.finish();
 } catch (error) {
   await h.fail(error);
