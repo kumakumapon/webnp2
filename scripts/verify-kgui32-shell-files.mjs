@@ -388,7 +388,30 @@ async function managers(disk) {
   h.pass('Touch copy and move in the icon grid, return to details');
   await find('editor');await owned('KGEDIT.EXE',1);
   await h.type('draft');
-  await h.until(s=>s.editors[1]?.dirty,'Dirty editor');
+  const draft = await h.until(s => s.editors[1]?.dirty && s.editors[1].bytes === 5 &&
+    s.layers?.primary[1]?.open, 'All draft characters entered');
+  const {height} = draft.gui;
+  const sameDraft = s => s.editors[1]?.dirty && s.editors[1].hash === draft.editors[1].hash &&
+    s.layers?.primary.slice(0,2).every((w,i) => w.open && w.generation === draft.layers.primary[i].generation);
+  const before = await menuCaption();
+  await tap(36,16);
+  const kuma = await menuCaption(before);
+  await tap(210,46);
+  await menuCaption(kuma);
+  await tap(203,46); // Move the editor and follow it to the second workspace.
+  await h.until(s => sameDraft(s) && s.gui.app.active === 3 &&
+    s.layers.primary[0].hidden === 2 && !s.layers.primary[1].hidden, 'Editor moved to workspace 2');
+  await h.page().setViewportSize({width:390,height:844});
+  await tap(240,height-16);
+  await h.until(s => sameDraft(s) && s.gui.app.active === 2 &&
+    !s.layers.primary[0].hidden && s.layers.primary[1].hidden === 2, 'Files alone on workspace 1');
+  await h.page().screenshot({path:join(output,'workspace-files.png')});
+  await tap(280,height-16);
+  await h.until(s => sameDraft(s) && s.gui.app.active === 3 &&
+    s.layers.primary[0].hidden === 2 && !s.layers.primary[1].hidden, 'Dirty editor restored');
+  await h.page().setViewportSize({width:844,height:390});
+  h.pass('Touch workspace switching preserves tasks, focus and unsaved text');
+  let historyChecked = false;
   async function endEditor(){
     const {gui}=await h.inspect();
     await h.click(201,gui.height-16);
@@ -415,6 +438,26 @@ async function managers(disk) {
     }, usage.map(kib => Math.ceil(120*kib/scale)), {timeout:20000});
     await graph.dispose();
     await h.page().screenshot({path:join(output,'task-manager.png')});
+    if (!historyChecked) {
+      await h.click(480,46); // Stop test must leave both interactive tasks running.
+      await h.until(s => sameDraft(s) && s.bridge.tokens[0] && s.bridge.tokens[1], 'Diagnostic stop isolated');
+      await h.click(206,46);
+      const series = await h.page().waitForFunction(() => {
+        const crop = document.createElement('canvas');
+        crop.width = 120;
+        crop.height = 1;
+        const ctx = crop.getContext('2d');
+        // The two most recent memory samples have a one-pixel gap.
+        ctx.drawImage(document.querySelector('#canvas'),456,117,120,1,0,0,120,1);
+        const data = ctx.getImageData(0,0,120,1).data;
+        return data[110*4] < 100 && data[113*4] > 140 && data[116*4] < 100;
+      }, null, {timeout:20000});
+      await series.dispose();
+      await h.page().screenshot({path:join(output,'task-history.png')});
+      await h.click(206,46);
+      historyChecked = true;
+      h.pass('Live meters and time series with two running applications');
+    }
     await h.click(274,144);
     await h.click(98,109);
     await h.until(s=>s.editors[1]?.mode===2,'End offers to save the modified document');

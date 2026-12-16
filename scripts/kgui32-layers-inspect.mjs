@@ -83,7 +83,7 @@ export async function inspectLayers(page, gui) {
     if (!roots || !extra || !frames) return null;
     const primary = Array.from({ length: count - 2 }, (_, slot) => {
       const at = (slot + 2) * 36;
-      return { bounds: rect(roots, at), id: u(roots, at + 24), generation: u(roots, at + 32), frame: frame(frames, slot * 24) };
+      return { bounds: rect(roots, at), open: !!u(roots, at + 16), hidden: u(roots, at + 20), id: u(roots, at + 24), generation: u(roots, at + 32), frame: frame(frames, slot * 24) };
     });
     const windows = [];
     for (let at = 0; at < extra.byteLength; at += 112) {
