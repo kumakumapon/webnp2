@@ -261,26 +261,33 @@ async function preferences() {
   await h.until(s => s.cpu.views[0].state === 0, 'Settings closed');
 }
 
+async function touchDrag(gui, start, end) {
+  const canvas=h.page().locator('#canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box=await canvas.boundingBox();
+  function map({x,y}) {
+    return {x:box.x+x*box.width/gui.width, y:box.y+y*box.height/gui.height};
+  }
+  const cdp=await h.page().context().newCDPSession(h.page());
+  try {
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[map(start)]});
+    await h.page().waitForTimeout(610);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[map(end)]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  } finally {await cdp.detach();}
+}
+
 async function dropFile(name, operation) {
   const s = await h.until(s => s.canvases[0]?.controls.includes(468) &&
     [name, 'BOX'].every(label => s.canvases[0].draws.some(d => d.text === label)), 'Icon for '+name);
   const origin=h.canvasOrigin(s,0);
-  const canvas=h.page().locator('#canvas');
-  await canvas.scrollIntoViewIfNeeded();
-  const box=await canvas.boundingBox();
   function position(label) {
     const d=s.canvases[0].draws.find(d=>d.text===label);
     assert(d,label);
-    return {x:box.x+(origin.x+d.x+12)*box.width/s.gui.width,
-            y:box.y+(origin.y+d.y+8)*box.height/s.gui.height};
+    return {x:origin.x+d.x+12,
+            y:origin.y+d.y+8};
   }
-  const cdp=await h.page().context().newCDPSession(h.page());
-  try {
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[position(name)]});
-    await h.page().waitForTimeout(610);
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[position('BOX')]});
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  } finally {await cdp.detach();}
+  await touchDrag(s.gui, position(name), position('BOX'));
   await waitText('Copy or move?');
   await waitText('BOX\\'+name);
   if(operation==='cancel'){
@@ -302,9 +309,11 @@ async function desktopTools(disk) {
   const original = initial.layers.primary[0].bounds;
   async function choose(i) {
     for (const [x,y] of [[36,16], [210,46], [82+150*(i%2),88+50*Math.floor(i/2)]]) {
+      const caption = await menuCaption();
       await tap(x,y);
       // The touch queue moves the guest pointer over several frames before clicking.
       await h.guiUntil(a => Math.abs(a.mx-x) <= 3 && Math.abs(a.my-y) <= 3, 'Desktop target ' + i);
+      await menuCaption(caption);
       await h.page().waitForTimeout(240); // Allow the press and release pulse to finish.
     }
   }
@@ -315,8 +324,17 @@ async function desktopTools(disk) {
     return b?.x === x && b.y === y && b.w === w && b.h === hgt;
   }, 'Quarter at '+x+','+y);
   await at(8,40);
+  await h.until(s => s.canvases[0]?.width === 480 && s.canvases[0].height === 240, 'Quarter viewport');
+  await tap(8+161,40+hgt-18); // scroll right to the display toggle
+  await h.guiUntil(a => Math.abs(a.mx-169) <= 3 && Math.abs(a.my-(hgt+22)) <= 3, 'Scroll target');
+  await h.page().waitForTimeout(240);
+  await tap(8+w-60,40+30+38);
+  await h.until(s => s.canvases[0]?.buttons.some(b => b.id === 468 && b.text === 'Details'), 'Panned button hit');
+  await h.page().screenshot({path:join(output,'quarter-files.png')});
+  await touchDrag(initial.gui, {x:116,y:54}, {x:14,y:height/2});
+  await h.until(s => s.layers.primary[0].bounds.h === height-80 && s.layers.primary[0].bounds.w === w, 'Drag to left edge');
   await h.page().setViewportSize({width:844,height:390});
-  await choose(7);
+  await touchDrag(initial.gui, {x:116,y:54}, {x:width-14,y:height-52});
   await at(width-8-w,height-40-hgt);
   await choose(9);
   await choose(0);
@@ -377,6 +395,25 @@ async function managers(disk) {
     const system=await h.guiUntil(a=>a.active===1,'System focused');
     await h.click(system.app.x1+80,system.app.y1+42);
     await h.guiUntil(a=>a.heartbeat>=system.app.heartbeat+6,'Manager rows presented');
+    await h.point(gui.width-20,50);
+    const usage = (await h.inspect()).resources.usage.slice(0,2).map(u => u.memoryKiB);
+    assert.ok(usage.every(kib => kib > 0));
+    const scale = Math.max(1024, ...usage);
+    // Read actual guest pixels, independent of the CSS scaling in landscape.
+    const graph = await h.page().waitForFunction(expected => {
+      const crop = document.createElement('canvas');
+      crop.width = 120;
+      crop.height = 1;
+      const ctx = crop.getContext('2d');
+      return expected.every((length,i) => {
+        ctx.drawImage(document.querySelector('#canvas'),456,110+i*34,120,1,0,0,120,1);
+        const pixels = ctx.getImageData(0,0,120,1).data;
+        let width = 0;
+        while (width < 120 && pixels[4*width] < 100) width++;
+        return Math.abs(width-length) <= 1;
+      });
+    }, usage.map(kib => Math.ceil(120*kib/scale)), {timeout:20000});
+    await graph.dispose();
     await h.page().screenshot({path:join(output,'task-manager.png')});
     await h.click(274,144);
     await h.click(98,109);

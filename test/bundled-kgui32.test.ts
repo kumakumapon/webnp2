@@ -145,7 +145,7 @@ describe('independent native PM32 GUI image',()=>{
   expect(manifest.image_transport).toMatchObject({request_bytes:3144,status_header_bytes:72,control_reply_bytes:72,successful_upload_roundtrip_bytes:3216,metrics_record:'KGXFER01'});
   expect(manifest.process_api).toMatchObject({shell_pipeline_commands:3,background_jobs:1,separate_console_stderr:true,independent_ipc:'receiver-admits-live-peer'});
   expect(manifest.fd_omitted_diagnostics).toEqual(['MEM32.EXE','XARRAY32.EXE','K32MIX.COM','KRESCHK.COM','K32MEM.EXE','K32CPU.COM',
-   'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','HEAP32.EXE']);
+   'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE']);
   expect(manifest.fd_omitted_aliases).toEqual(['EDIT98.EXE']);
   for(const [image,prefix] of [[manifest.image,''],[manifest.standalone_hdd.image,'APPS/']]){
    const d=openDiskImage(readFileSync('public/kgui32/'+image),image);
@@ -162,7 +162,7 @@ describe('independent native PM32 GUI image',()=>{
   expect(fatList(fd,'/').some(e=>excluded.includes(e.name))).toBe(false);
   expect(fatReadFile(fd,'EDIT.EXE')).toEqual(fatReadFile(hd,'EDIT98.EXE'));
   expect(fatReadFile(hd,'MEM32.EXE').length).toBeGreaterThan(65536);
-  for(const name of ['K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE'])
+  for(const name of ['K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE'])
    expect(fatReadFile(hd,name).length).toBeGreaterThan(100);
  });
  it('pairs a new marked FAT16 workspace with the unchanged FD fallback',()=>{
