@@ -108,6 +108,59 @@ async function copyTo(name) {
   await h.key('ENTER');
 }
 
+async function sessionRoundTrip(original) {
+  let vector = await h.bootHdd(original);
+  await launch('settings','KGSET.EXE');
+  await tapControl(522);
+  await tapControl(529);
+  for (const label of ['Files','Editor','Clock','Calendar','Images','Last session']) {
+    await tapControl(535);
+    await retained(0,'Start: '+label);
+  }
+  await tapControl(526);
+  await h.until(s => !s.canvases[0]?.controls.includes(526),'Session preference applied');
+  await tapControl(536);
+  await tapControl(527);
+  await tapControl(519);
+  await gone(0);
+  const files = await launch('files','KGFILES.EXE');
+  const {width,height} = files.gui;
+  await h.chord('GRPH','LEFT');
+  const tiled = await h.until(s => s.layers.primary[0].bounds.w === (width-24)/2,'Files tiled on D1');
+  await tap(280,height-16);
+  await h.until(s => s.layers.primary[0].hidden === 2,'D2 hides Files');
+  await launch('clock','KGCLOCK.EXE',1);
+  await h.exit(vector);
+  const saved = await h.disk('hdd');
+  const {files: work} = assertHddProtected(original,saved);
+  assert.equal(work.get('WORK/KGUILAY.DAT').readUInt32LE(4),2);
+  assert.equal(work.get('WORK/KGUIPREF.DAT').readUInt32LE(44),6);
+  await h.closeContext();
+
+  const started = Date.now();
+  vector = await h.bootHdd(saved);
+  const restored = await h.until(s => ['KGCLOCK.EXE','KGFILES.EXE'].every(program =>
+    s.resources.usage.some((u,i) => u.program === program && s.bridge.tokens[i] && s.layers.primary[i]?.open)),
+    'Both graphical applications relaunched');
+  const f = restored.resources.usage.findIndex(u => u.program === 'KGFILES.EXE');
+  const c = 1-f;
+  await h.until(s => s.layers.primary[f].hidden === 2 && !s.layers.primary[c].hidden,'D2 restored with Clock');
+  const restoreMs = Date.now()-started;
+  const ready = await meter(restored.gui);
+  await h.page().setViewportSize({width:844,height:390});
+  await tap(240,height-16);
+  const switched = await h.until(s => !s.layers.primary[f].hidden && s.layers.primary[c].hidden === 2,'D1 restores Files');
+  assert.deepEqual(switched.layers.primary[f].bounds,tiled.layers.primary[0].bounds);
+  await h.shot('restored-session.png');
+  const switchedPerf = await meter(switched.gui);
+  assert(switchedPerf.frames > ready.frames && switchedPerf.inputCount > ready.inputCount);
+  console.log('Restored session', JSON.stringify({restoreMs,ready,switchedPerf}));
+  await h.exit(vector);
+  await h.unchangedFd();
+  h.pass('Last session restores the active workspace, both applications and tiled geometry after a cold HDD boot');
+  return {restoreMs,ready,switchedPerf};
+}
+
 try {
   const original=await readFile(new URL('../public/kgui32/'+h.manifest.standalone_hdd.image,import.meta.url));
   const old=Buffer.alloc(24);
@@ -292,7 +345,9 @@ try {
   await h.exit(vector);
   await h.unchangedFd();
   h.pass('The chosen application opens on the next HDD boot');
-  await writeFile(join(output,'performance.json'),JSON.stringify({video,browserBootMs,editorInputMs,startup,finalPerf},null,2)+'\n');
+  await h.closeContext();
+  const session = await sessionRoundTrip(original);
+  await writeFile(join(output,'performance.json'),JSON.stringify({video,browserBootMs,editorInputMs,startup,finalPerf,session},null,2)+'\n');
   await h.finish();
 } catch (error) {
   await h.fail(error);
