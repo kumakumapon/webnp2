@@ -354,7 +354,9 @@
             <p>
               画面下部の 1・2 で作業スペースを切り替えます。窓を移すには、手前に出してから
               Kuma → デスクトップ →「2へ移動」または「1へ移動」を選びます。
-              <code>Ctrl+Shift+K</code> の後に 1・2 で切替、M で移動できます。所属は再起動時にリセットされます。
+              <code>Ctrl+Shift+K</code> の後に 1・2 で切替、M で移動できます。下線は窓のある作業スペースを示します。
+              検証済みHDDでは「設定 → デスクトップ設定 → デスクトップと起動」で「起動：前回の作業」を選び、「設定を適用」を押します。
+              正常終了後、次の起動で対応アプリを各1窓、元の作業スペースと配置で開きます。文書や未保存の内容は復元されません。
             </p>
             <p>
               System の「タスク管理」でアプリごとの累積CPU時間と確保メモリを確認できます。
@@ -490,7 +492,9 @@
             <p>
               Tap 1 or 2 on the taskbar to switch workspaces. Choose Kuma → Desktop → Move to 1 or Move to 2
               to take the front window with you. After <code>Ctrl+Shift+K</code>, press 1 or 2 to switch or M to move.
-              Assignments reset at restart.
+              An underline marks a workspace with open windows. On a verified HDD, go to Settings → Desktop preferences → Desktop and startup.
+              Select “Start: Last session” and apply preferences. After a clean exit, the next boot reopens one window per supported app
+              with its workspace and layout. Save your documents before exiting. Documents and unsaved edits are not restored.
             </p>
             <p>
               Open System → Task manager to see elapsed CPU time and allocated memory for each task.
