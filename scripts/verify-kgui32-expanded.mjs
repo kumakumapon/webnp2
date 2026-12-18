@@ -27,7 +27,15 @@ async function finish(vector,before,floppy=false){
 }
 function separate(s,profile=32){
  assert.equal(s.capacity,4);assert.equal(s.profile,profile);assert.equal(s.gui.cpu.frame.cs,59);
- assert.equal(new Set(s.slots.map(v=>v.pd)).size,4);assert.equal(new Set(s.slots.map(v=>v.physical)).size,4);
+ // In the automatic profile PM32 slots 3+ swap their own saved tables
+ // through a common low-memory staging area. DOS banks remain independent.
+ const staged=profile===32 && s.slots.slice(2).every(v=>v.kind===1);
+ if(staged)assert.equal(s.slots[2].pd,s.slots[3].pd);
+ assert.equal(new Set(s.slots.map(v=>v.pd)).size,staged?3:4);
+ assert.equal(new Set(s.slots.map(v=>v.physical)).size,4);
+ const pm=s.slots.filter(v=>v.kind===1);
+ assert(pm.every(v=>v.pm.handle&&v.pm.locked));
+ assert.equal(new Set(pm.map(v=>v.pm.handle)).size,pm.length);
  assert.equal(new Set(s.slots.map(v=>v.generation)).size,4);
  for(const v of s.slots){assert.notEqual(v.pd,s.gui.cpu.pd);assert(v.physical>=0x100000&&v.physical<profile*0x100000);assert.equal(v.generation,v.usage.generation);assert(v.usage.runs>0&&v.usage.ticks>0);}
 }

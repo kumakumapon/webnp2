@@ -120,12 +120,13 @@ async function roundtrip(){
  await end(1);await refresh();s=await preview('NOTE.TXT',savedUpdated);assert.equal(s.cpu.views[0].generation,generation);
  s=await linked('NOTE.TXT',savedUpdated);const editorGeneration=s.cpu.views[1].generation;
  await selectAll(1);await text(1,'dirty peer must survive');s=await until(s=>s.editors[1]?.dirty,'dirty peer');const peer={hash:s.editors[1].hash,bytes:s.editors[1].bytes,history:s.editors[1].history};
- await filter('NOTE.TXT');await key('CTRL+O');s=await until(s=>s.files[0]?.error===16&&(s.files[0].mode&4),'two occupied slots refused');
+ await filter('NOTE.TXT');await key('CTRL+O');s=await until(s=>s.gui.app.active===4&&s.layers?.primary[2]?.open&&s.layers.primary[2].generation,'Files opens a third window while the second is dirty');
  assert.equal(s.cpu.views[1].generation,editorGeneration);assert.equal(s.cpu.views[0].generation,generation);for(const [k,v] of Object.entries(peer))assert.equal(s.editors[1][k],v);assert.equal(s.editors[1].dirty,1);assert([1,2].includes(s.cpu.views[1].state));
- await until(s=>s.canvases[0]?.texts.some(t=>t.startsWith('Both slots')),'busy retained frame');await shot('busy-dirty-editor.png');await key('ESC');
+ await shot('third-editor.png');
+ const extra=s.layers.primary[2].bounds;
+ await click(extra.x+extra.w-14,extra.y+15);
+ await until(s=>!s.layers.primary[2].open,'Close only the new Editor');
  media=await assertMedia(fixture);assert.deepEqual(media.state.files.get('WORK/NOTE.TXT'),savedUpdated);
- // The slots-full notice can cover the Tasks footer on PEGC. Close via the
- // title instead, and require Editor to preserve the peer until explicit discard.
  const active=await focus(1),bounds=active.layers.primary[1].bounds;
  await click(bounds.x+bounds.w-14,bounds.y+15);
  s=await until(s=>s.editors[1]?.mode===2&&s.canvases[1]?.controls.includes(801),'dirty peer requests confirmation');

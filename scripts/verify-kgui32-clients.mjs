@@ -51,8 +51,10 @@ try{
  for(const id of [0,1]){assert.equal(s.cpu.diagnostics[id].pm32.features,47);assert.notEqual(s.gui.cpu.physical,s.cpu.views[id].physical);}
  assert.notEqual(s.cpu.views[0].physical,s.cpu.views[1].physical);
  const generations=s.cpu.views.map(v=>v.generation);
- await key('F2');await until(s=>s.gui.app?.active===0,'launcher with both slots occupied');await click(118,192);await drain(118,192,0);
- s=await until(s=>live(s,0,0x3243474b)&&live(s,1,0x324b474b),'busy launcher preserves both clients');assert.deepEqual(s.cpu.views.map(v=>v.generation),generations);assert.equal(s.apps[0].value,42);
+ await key('F2');await until(s=>s.gui.app?.active===0,'launcher with both slots occupied');await click(118,192);await drain(118,192,4);
+ await key('GRPH+F4');
+ await until(s=>s.gui.app.active!==4,'Close the extra calculator');
+ s=await until(s=>live(s,0,0x3243474b)&&live(s,1,0x324b474b),'growth preserves both original clients');assert.deepEqual(s.cpu.views.map(v=>v.generation),generations);assert.equal(s.apps[0].value,42);
  await click(330,height-16);await composed(2);
  const beforeClicks=s.apps[0].clicks,clockKeys=s.apps[1].keys;
  // Calculator canvas starts at (24,70); the SDK grid is 80 x 31 pixels.

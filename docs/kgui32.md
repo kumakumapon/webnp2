@@ -8,6 +8,16 @@ webnp2の公開版では、KGUI32を標準のデスクトップとして配布�
 
 ## 起動・操作
 
+通常起動のまま電卓・時計・カレンダー・設定・ユーザー辞書・Files・Editor・Imagesを同時に使えます。
+16 MiBでは2枠、32 MiBでは4枠のDOS／PM32共用枠から始まり、空き枠がなければPM32専用の枠を1つずつ追加します。
+アプリの上限は作業スペースを合わせて12枠です。実際の起動可能数はアプリの組み合わせと空きメモリで変わります。
+
+上部の使用中／確保済みの枠数をタップするとタスク管理が開きます。
+7枠目以降は「次のページ」または左右キーで表示します。行をタップするとそのアプリに切り替わります。
+拡張後のタスクバーでは、現在の作業スペースのアプリを詰めて表示します。幅が狭い場合は枠番号と短い名前が目印です。
+
+[実行枠と互換モードの詳細](kgui32-expanded.md)
+
 起動画面の先頭にある「KGUI32 で起動」を選ぶと、専用HDDからPEGC（640×400・256色）、拡張メモリ16 MiBで起動します。
 「KGUI32 の起動オプション」から、Cirrus（800×600・65,536色）、PEGC／CirrusのFD起動、HDDの拡張メモリ32 MiB・アプリ4枠を選べます。
 「KDESK（互換用）で起動」はMS-DOS 4.0 + RetroBasicのFDから従来のデスクトップを開きます。
@@ -92,7 +102,7 @@ Files の「Open app」や最近使った文書では、TXT／BMP を開ける�
 | KGUI32.EXE | CPL3/32bit。画面合成、ダメージ領域、フォント、カーソル、座標・入力判定。 |
 | KGUILDR.EXE | 専用DOS割り当て。検証付き描画・入力API、XMS・ページテーブル・終了処理。 |
 | 共通host-engine.S | 既存K32HOSTと共有する386モード移行、IRQ0による実行中断、CPU復帰処理。 |
-| K32HOST/K386 | 既存のPM32/V86アプリ2枠。GUI専用枠とは別のCPU状態・アドレス空間。 |
+| K32HOST/K386 | 初期2／4枠と追加PM32枠。GUI専用枠とは別のCPU状態・アドレス空間。 |
 | WebNP2/NP2kai | PC-98 CPU、メモリ、マウス、PEGC/Cirrusのハードウェアエミュレーション。 |
 
 GUIは専用4 MiBのXMS領域・GDT/IDT/TSS・スタック・ページテーブルを持ちます。
@@ -168,7 +178,7 @@ CIはPEGC/Cirrusの専用E2Eを実施し、既存のKDESK/K386テストも維持
 
 通常の起動は[HDD単独起動](hdd-boot.md)です。起動メニューにはFD互換起動も残しています。
 
-実装済みの対象はWelcome/Systemと2つのDOS/PM32混在ウィンドウ、GUI SDK4、電卓・時計、
+実装済みの対象はWelcome/SystemとDOS/PM32混在ウィンドウとPM32の追加枠、GUI SDK4、電卓・時計、
 A:ルート／Workを閲覧するFiles、Shift-JISエディタとHDD/FDのWork保存です。
 [Files／Editor連携](kgui32-files-editor.md)で選択文書を編集できます。部品・一覧・TXTプレビューは[kgui32-browser.md](kgui32-browser.md)、編集/保存は[kgui32-save.md](kgui32-save.md)を参照。
 独立Editor間のクリップボードとUndo/Redoは[GUI SDK3](kgui32-editor.md)、検索・置換、
