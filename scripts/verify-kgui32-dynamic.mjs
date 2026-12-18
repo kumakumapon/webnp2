@@ -118,6 +118,42 @@ const registered = slot => [1, 2].includes(slot?.state) && slot.window.open && s
   slot.window.generation === slot.generation && slot.client.generation === slot.generation &&
   slot.client.token && slot.client.revision > 1;
 
+async function closeExtraDos() {
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[5].state === 0, 'Close sixth');
+  await h.click(200, 14);
+  await h.click(80, 246);
+  await h.guiUntil(a => a.active === 6, 'Focus fifth');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[4].state === 0, 'Close fifth');
+}
+
+async function verifyDos() {
+  const original = await readFile(new URL('../public/kgui32/' + h.manifest.standalone_hdd.image, import.meta.url));
+  const vector = await h.bootHdd(original, true, 16);
+  for (let i = 0; i < 6; i++) {
+    await h.click(200, 14);
+    await h.key('D');
+    await until(s => s.slots[i]?.state === 2 && s.gui.app.active === i + 2, 'DOS ' + (i + 1));
+  }
+  const six = await until(s => s.slots.length === 6 && s.slots.every(v => v.state === 2 && v.kib > 0), 'Six DOS sessions');
+  assert.equal(new Set(six.slots.map(v => v.physical)).size, 6);
+  await h.type('ECHO SIXTH\r');
+  await until(s => s.slots[5].runs > six.slots[5].runs && s.slots[5].state === 2, 'Run in sixth DOS slot');
+  await h.shot('six-dos.png');
+  await closeExtraDos();
+  await h.click(200, 14);
+  await h.key('M');
+  const four = await until(s => s.directory.capacity === 4, 'Release third DOS bank');
+  assert.ok(four.slots.every((v, i) => v.generation === six.slots[i].generation && v.state === 2));
+  await h.shot('free-xms.png');
+  await h.key('ESC');
+  await h.exit(vector);
+  assertHddProtected(original, await h.disk('hdd'));
+  await h.closeContext();
+  h.pass('Six V86 sessions at 16 MiB with isolated reclamation of the last pair');
+}
+
 async function verify(memory) {
   const profile = h.manifest.standalone_hdd;
   const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
@@ -128,6 +164,21 @@ async function verify(memory) {
   for (const [i, [query, program]] of apps.entries()) {
     await launch(query);
     await until(s => registered(s.slots[i]) && s.slots[i].program === program, program);
+    if (memory === 32 && i === 3) {
+      const peers = await until(s => s.slots.every(registered), 'Four live PM32 peers');
+      for (const id of [4, 5]) {
+        await h.click(200, 14);
+        await h.click(70, 311);
+        await until(s => s.slots[id]?.state === 2 && s.gui.app.active === id + 2, 'Add DOS beside PM32');
+      }
+      await h.click(200, 14);
+      await h.key('M');
+      await h.key('ESC');
+      const mixed = await until(s => peers.slots.every((old, j) =>
+        registered(s.slots[j]) && s.slots[j].generation === old.generation && s.slots[j].runs > old.runs), 'PM32 progress beside V86');
+      assert.ok(mixed.slots.slice(4).every(v => v.state === 2 && v.kib > 0));
+      await closeExtraDos();
+    }
   }
   const eight = await until(s => s.count === 10 && s.slots.every(registered), 'Eight live process and window entries');
   assert.notEqual(eight.windows, empty.windows);
@@ -230,6 +281,7 @@ async function verify(memory) {
   await h.closeContext();
 }
 try {
+  await verifyDos();
   await verify(16);
   await verify(32);
   await h.finish();
