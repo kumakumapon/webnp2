@@ -2,7 +2,7 @@
 
 KGUI32のWelcomeからImagesを開くと、同梱のSAMPLE.BMPを表示します。
 FilesでA:ルートのBMPを選び、Open appから開くこともできます。
-既存の16MiB・2枠と32MiB・4枠、PEGC／Cirrus、HDD／完全版FDで利用できます。
+16 MiBと32 MiBの可変枠、PEGC／Cirrus、HDD／完全版FDで利用できます。
 
 画像は最大256×192ピクセルの無圧縮24ビットBMPです。ファイル名を入力してLoad、
 Invertで色反転、Flip Hで左右反転、Undoで直前の操作の取り消しができます。

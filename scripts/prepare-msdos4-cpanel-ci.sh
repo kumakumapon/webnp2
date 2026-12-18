@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source_commit=304573cbf0e5219a81d481f1bf3e92119c835b77
+source_commit=13c2a4b6f36963a8b962f4ee20910ba22a64a29d
 source_dir="$(mktemp -d)"
 legacy_sdk_dir="$(mktemp -d)"
 trap 'rm -rf "$source_dir" "$legacy_sdk_dir"' EXIT

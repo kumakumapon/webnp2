@@ -111,7 +111,14 @@ async function lifecycle(){
  const vector=await h.bootHdd(undefined,true,32);await until(s=>s.expanded.capacity===4,'four-slot desktop');
  for(let id=0;id<4;id++){let s=last;await h.click(s.gui.width-360+id*56+24,15);await until(s=>s.expanded.slots[id].state===2,'DOS '+id);await focus(id);await h.key('CTRL+E');await until(s=>s.expanded.slots[id].state===0,'End DOS '+id);await run(id,'KGIMAGE.EXE');await until(s=>accepted(s,id),'Images '+id);}
  let s=await until(s=>s.bitmaps.every((b,i)=>accepted(s,i)),'four independent images');
- assert.equal(new Set(s.expanded.slots.map(v=>v.pd)).size,4);assert.equal(new Set(s.bitmaps.map(b=>b.handle)).size,4);assert.equal(new Set(s.bitmaps.map(b=>b.token)).size,4);for(const b of s.bitmaps)assert.deepEqual(b.pixels,Array.from(sample));await h.shot('four-owned-images.png');
+ // Owners 2 and 3 restore their own page tables into one staging area.
+ const {slots}=s.expanded;
+ assert.equal(slots[2].pd,slots[3].pd);
+ assert.equal(new Set(slots.map(v=>v.pd)).size,3);
+ assert(slots.every(v=>v.pd&&v.pm.handle&&v.pm.locked&&v.physical>=0x100000));
+ assert.equal(new Set(slots.map(v=>v.physical)).size,4);
+ assert.equal(new Set(slots.map(v=>v.pm.handle)).size,4);
+ assert.equal(new Set(s.bitmaps.map(b=>b.handle)).size,4);assert.equal(new Set(s.bitmaps.map(b=>b.token)).size,4);for(const b of s.bitmaps)assert.deepEqual(b.pixels,Array.from(sample));await h.shot('four-owned-images.png');
  await focus(3);await h.key('i');await until(s=>accepted(s,3)&&image(s,3)[8]===hash(sample.map(v=>v^65535)),'fourth image edit');for(let id=0;id<3;id++)assert.equal(last.bitmaps[id].hash,hash(sample));
  const generations=last.expanded.slots.map(v=>v.generation),tokens=last.bitmaps.map(b=>b.token),beats=last.expanded.slots.map(v=>v.pm.samples[12]);await stop(3);await run(3,'KGIMAGE.EXE fault');
  await until(s=>s.expanded.slots[3].state===4&&s.expanded.slots[3].pm.handle===0&&image(s,3)?.[10]===1&&!s.bitmaps[3].native.handle&&!s.bitmaps[3].valid,'fault after actual surface upload');

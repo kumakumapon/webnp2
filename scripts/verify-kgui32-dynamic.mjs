@@ -7,7 +7,15 @@ import { inspectTerminal } from './kgui32-terminal-inspect.mjs';
 import { toolsHarness } from './kgui32-tools-harness.mjs';
 
 const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/dynamic', video = 'pegc'] = process.argv.slice(2);
-const h = await toolsHarness(base, output, video);
+const h = await toolsHarness(base, output, video, {touch:true,viewport:{width:390,height:844}});
+async function tap(gui,x,y) {
+  const canvas = h.page().locator('#canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  await h.page().touchscreen.tap(box.x+x*box.width/gui.width,box.y+y*box.height/gui.height);
+  const {app} = await h.guiUntil(a => Math.abs(a.mx-x)<=3 && Math.abs(a.my-y)<=3, 'Task control '+x+','+y);
+  await h.guiUntil(a => a.heartbeat >= app.heartbeat + 3 && a.frames > app.frames, 'Compose after touch');
+}
 const apps = [
   ['calculator', 'KGCALC.EXE'], ['clock', 'KGCLOCK.EXE'], ['calendar', 'KGCAL.EXE'],
   ['settings', 'KGSET.EXE'], ['dictionary', 'KGWORDS.EXE'], ['files', 'KGFILES.EXE'],
@@ -110,19 +118,11 @@ const registered = slot => [1, 2].includes(slot?.state) && slot.window.open && s
   slot.window.generation === slot.generation && slot.client.generation === slot.generation &&
   slot.client.token && slot.client.revision > 1;
 
-try {
+async function verify(memory) {
   const profile = h.manifest.standalone_hdd;
   const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
-  const vector = await h.bootHdd(original);
-  const first = await h.exit(vector);
-  await h.page().waitForFunction(() => window.np2debug.np2.getScreenText().text.includes('KGUI32 DONE'));
-  await h.page().evaluate(cookie => {
-    window.kgui32ExcludedCookie = cookie;
-    delete window.kgui32Address;
-  }, first.gui.cookie);
-  await h.type('KGUILDR KGUI32.EXE /N\r');
-  await h.until(s => s.gui.ready && s.gui.app?.frames && s.bridge.ready, '16 MiB dynamic desktop');
-  const empty = await until(s => s.directory.capacity === 2, 'Two slots at startup');
+  const vector = await h.bootHdd(original,true,memory);
+  const empty = await until(s => s.directory.capacity === (memory===32?4:2), 'Automatic expansion at '+memory+' MiB');
   assert.equal(empty.directory.limit, 12);
 
   for (const [i, [query, program]] of apps.entries()) {
@@ -138,18 +138,24 @@ try {
     assert.equal(s.cs, 59);
     assert.equal(s.error, 0);
     assert(s.handle && s.locked && s.kib > 0);
-    assert(s.physical >= 0x100000 && s.physical + s.kib * 1024 <= 0x1000000);
+    assert(s.physical >= 0x100000 && s.physical + s.kib * 1024 <= memory*0x100000);
   }
   await until(s => eight.slots.every((old, i) => s.slots[i].generation === old.generation && s.slots[i].runs > old.runs), 'All eight continue to run');
-  await h.shot('eight-gui-apps.png');
-  h.pass('Eight distinct graphical applications progress concurrently at 16 MiB with private XMS and generation-owned windows');
+  await h.shot(`eight-gui-apps-${memory}.png`);
+  h.pass('Eight distinct graphical applications progress concurrently at '+memory+' MiB with private XMS and generation-owned windows');
 
+  await tap(eight.gui,200,14);
+  await tap(eight.gui,260,75);
+  await h.page().screenshot({path:join(output,'task-page-two-'+memory+'.png')});
+  await tap(eight.gui,90,110);
+  await h.guiUntil(app=>app.active===8,'Task page two focuses Editor');
+  await h.page().setViewportSize({width:844,height:390});
   const step = Math.floor((eight.gui.width - 300) / 8);
-  await h.click(306 + 7 * step, eight.gui.height - 16);
+  await tap(eight.gui,300 + 7 * step + Math.floor(step/2),eight.gui.height-16);
   await h.guiUntil(app => app.active === 9, 'Focus eighth window');
   await h.chord('GRPH', 'TAB');
   await h.guiUntil(app => app.active !== 9, 'Alt+Tab from eighth window');
-  await h.click(306 + 7 * step, eight.gui.height - 16);
+  await tap(eight.gui,300 + 7 * step + Math.floor(step/2),eight.gui.height-16);
   await h.guiUntil(app => app.active === 9, 'Refocus eighth window');
   await h.chord('GRPH', 'F4');
   await until(s => s.slots[7].state === 0 && !s.slots[7].window.open && !s.slots[7].handle, 'Close and release eighth owner');
@@ -160,25 +166,26 @@ try {
   assert.notEqual(recycled.slots[7].client.token, eight.slots[7].client.token);
 
   let pressure = recycled;
-  for (let i = 8; i < empty.directory.limit; i++) {
-    await launch('files');
-    pressure = await until(s => s.result === -8 || (registered(s.slots[i]) && s.slots[i].program === 'KGFILES.EXE'),
-      'Launch or refuse another Files process');
-    if (pressure.result === -8) break;
+  if (memory === 16) {
+    for (let i = 8; i < empty.directory.limit; i++) {
+      await launch('files');
+      pressure = await until(s => s.result === -8 || (registered(s.slots[i]) && s.slots[i].program === 'KGFILES.EXE'),
+        'Launch or refuse another Files process');
+      if (pressure.result === -8) break;
+    }
+    assert.equal(pressure.result, -8, 'XMS pressure refuses the next process before reaching the slot limit');
+    assert(pressure.directory.capacity < empty.directory.limit);
+    const refused = pressure.slots.at(-1);
+    assert.equal(refused.state, 0);
+    assert.equal(refused.handle, 0);
+    assert.equal(refused.window.open, 0);
+    for (const [i, slot] of recycled.slots.entries()) {
+      assert.equal(pressure.slots[i].generation, slot.generation);
+      assert.equal(pressure.slots[i].window.id, slot.window.id);
+      assert.equal(pressure.slots[i].client.token, slot.client.token);
+    }
+    h.pass('Window IDs change on reuse, existing owners survive an XMS refusal and no window or handle leaks from the failed launch');
   }
-  assert.equal(pressure.result, -8, 'XMS pressure refuses the next process before reaching the slot limit');
-  assert(pressure.directory.capacity < empty.directory.limit);
-  const refused = pressure.slots.at(-1);
-  assert.equal(refused.state, 0);
-  assert.equal(refused.handle, 0);
-  assert.equal(refused.window.open, 0);
-  for (const [i, slot] of recycled.slots.entries()) {
-    assert.equal(pressure.slots[i].generation, slot.generation);
-    assert.equal(pressure.slots[i].window.id, slot.window.id);
-    assert.equal(pressure.slots[i].client.token, slot.client.token);
-  }
-  h.pass('Window IDs change on reuse, existing owners survive an XMS refusal and no window or handle leaks from the failed launch');
-
   await h.exit(vector);
   const released = Buffer.from(await h.page().evaluate(address =>
     window.np2debug.np2.readMemoryBase64(address + 12, 8).base64, empty.directory.address), 'base64');
@@ -186,8 +193,13 @@ try {
   assert.equal(released.readUInt32LE(4), 0);
   await h.unchangedFd();
   assertHddProtected(original, await h.disk('hdd'));
-  await writeFile(join(output, 'dynamic-resources.json'), JSON.stringify({ eight, recycled, pressure }, null, 2) + '\n');
+  await writeFile(join(output, `dynamic-resources-${memory}.json`), JSON.stringify({ eight, recycled, pressure }, null, 2) + '\n');
   h.pass('Exit restores DOS conventional memory, XMS, driver vectors and protected HDD contents');
+  await h.closeContext();
+}
+try {
+  await verify(16);
+  await verify(32);
   await h.finish();
 } catch (error) {
   await writeFile(join(output, 'dynamic-failure.json'), JSON.stringify(last, null, 2) + '\n');
