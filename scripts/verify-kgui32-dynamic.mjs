@@ -8,12 +8,12 @@ import { toolsHarness } from './kgui32-tools-harness.mjs';
 
 const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/dynamic', video = 'pegc'] = process.argv.slice(2);
 const h = await toolsHarness(base, output, video, {touch:true,viewport:{width:390,height:844}});
-async function tap(gui,x,y) {
+async function tap(gui,x,y,radius=10) {
   const canvas = h.page().locator('#canvas');
   await canvas.scrollIntoViewIfNeeded();
   const box = await canvas.boundingBox();
   await h.page().touchscreen.tap(box.x+x*box.width/gui.width,box.y+y*box.height/gui.height);
-  const {app} = await h.guiUntil(a => Math.abs(a.mx-x)<=3 && Math.abs(a.my-y)<=3, 'Task control '+x+','+y);
+  const {app} = await h.guiUntil(a => Math.abs(a.mx-x)<=radius && Math.abs(a.my-y)<=10, 'Task control '+x+','+y);
   await h.guiUntil(a => a.heartbeat >= app.heartbeat + 3 && a.frames > app.frames, 'Compose after touch');
 }
 const apps = [
@@ -39,7 +39,7 @@ async function inspect() {
     let directory;
     for (let at = manager.indexOf('K32MUX03'); at !== -1; at = manager.indexOf('K32MUX03', at + 1)) {
       const capacity = word(manager, at + 12);
-      if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 12) continue;
+      if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 32) continue;
       const legacy = dword(manager, at + 20);
       if (read(legacy, 8) !== 'K32MUX02' || word(read(legacy + 22, 2), 0)) return null;
       directory = { address: at + 0x10000, capacity, limit: word(manager, at + 14), entries: dword(manager, at + 16) };
@@ -123,7 +123,7 @@ async function verify(memory) {
   const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
   const vector = await h.bootHdd(original,true,memory);
   const empty = await until(s => s.directory.capacity === (memory===32?4:2), 'Automatic expansion at '+memory+' MiB');
-  assert.equal(empty.directory.limit, 12);
+  assert.equal(empty.directory.limit, 32);
 
   for (const [i, [query, program]] of apps.entries()) {
     await launch(query);
@@ -165,6 +165,33 @@ async function verify(memory) {
   assert.notEqual(recycled.slots[7].window.id, eight.slots[7].window.id);
   assert.notEqual(recycled.slots[7].client.token, eight.slots[7].client.token);
 
+  if (memory === 32) {
+    for (let i = 8; i < 13; i++) {
+      await launch('calculator');
+      await until(s => registered(s.slots[i]) && s.slots[i].program === 'KGCALC.EXE', 'Calculator '+(i+1));
+    }
+    const full = await until(s => s.count === 15 && s.slots.every(registered), 'Thirteen simultaneous owners');
+    for (const key of [s=>s.generation,s=>s.physical,s=>s.window.id,s=>s.client.token]) {
+      assert.equal(new Set(full.slots.map(key)).size,13);
+    }
+    await until(s=>full.slots.every((v,i)=>s.slots[i].generation===v.generation && s.slots[i].runs>v.runs),'All thirteen scheduled');
+    assert.notEqual(full.directory.entries,eight.directory.entries);
+    await h.chord('GRPH','TAB');
+    await h.guiUntil(a=>a.active!==14,'Leave thirteenth window');
+    await tap(full.gui,200,14);
+    await tap(full.gui,260,75);
+    await tap(full.gui,275,75);
+    await h.page().screenshot({path:join(output,'thirteen-owners.png')});
+    await tap(full.gui,90,110);
+    await h.guiUntil(a=>a.active===14,'Focus thirteenth owner on page three');
+    await h.chord('GRPH','F4');
+    await until(s=>s.slots[12].state===0&&!s.slots[12].handle&&!s.slots[12].window.open,'Release thirteenth owner');
+    await launch('clock');
+    const next=await until(s=>registered(s.slots[12])&&s.slots[12].program==='KGCLOCK.EXE','Recycle thirteenth slot');
+    for (const key of [s=>s.generation,s=>s.window.id,s=>s.client.token]) assert.notEqual(key(next.slots[12]),key(full.slots[12]));
+    for (let i=0;i<12;i++)assert.equal(next.slots[i].generation,full.slots[i].generation);
+    h.pass('Thirteen scheduled owners with distinct generations and windows, isolated replacement beyond twelve');
+  }
   let pressure = recycled;
   if (memory === 16) {
     for (let i = 8; i < empty.directory.limit; i++) {

@@ -27,11 +27,11 @@ async function finish(vector,before,floppy=false){
 }
 function separate(s,profile=32){
  assert.equal(s.capacity,4);assert.equal(s.profile,profile);assert.equal(s.gui.cpu.frame.cs,59);
- // In the automatic profile PM32 slots 3+ swap their own saved tables
- // through a common low-memory staging area. DOS banks remain independent.
- const staged=profile===32 && s.slots.slice(2).every(v=>v.kind===1);
- if(staged)assert.equal(s.slots[2].pd,s.slots[3].pd);
- assert.equal(new Set(s.slots.map(v=>v.pd)).size,staged?3:4);
+ // Every V86 bank keeps its own tables. New PM32 tasks on the 32 MiB
+ // automatic profile restore private XMS snapshots into one working area.
+ const staged=s.slots.filter(v=>profile===32 && v.kind===1);
+ if(staged.length)assert(staged.every(v=>v.pd && v.pd===staged[0].pd));
+ assert.equal(new Set(s.slots.map(v=>v.pd)).size,4-Math.max(0,staged.length-1));
  assert.equal(new Set(s.slots.map(v=>v.physical)).size,4);
  const pm=s.slots.filter(v=>v.kind===1);
  assert(pm.every(v=>v.pm.handle&&v.pm.locked));

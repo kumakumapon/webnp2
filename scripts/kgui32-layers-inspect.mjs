@@ -44,7 +44,7 @@ export async function inspectLayers(page, gui) {
     const state = memory(0x800000 + first * 4096, 328);
     const u = (v, at) => v.getUint32(at, true);
     if (!state || u(state, 0) !== 0x3147554b || u(state, 276) !== 0x3257474b ||
-      u(state, 284) !== 112 || u(state, 288) !== 12 || u(state, 300) !== 0x3143474b) return null;
+      u(state, 284) !== 112 || u(state, 288) < 2 || u(state, 288) > 128 || u(state, 300) !== 0x3143474b) return null;
     const title = (v, at, bytes) =>
       String.fromCharCode(...new Uint8Array(v.buffer, at, bytes)).split('\0')[0];
     const rect = (v, at) => ({
@@ -76,9 +76,10 @@ export async function inspectLayers(page, gui) {
       return { bytes, revision, commands };
     }
     const count = u(state, 268);
-    if (count < 4 || count > 14) return null;
+    if (count < 4 || count > 34) return null;
     const roots = memory(u(state, 260), count * 36);
-    const extra = memory(u(state, 280), 12 * 112);
+    const capacity = u(state, 288);
+    const extra = memory(u(state, 280), capacity * 112);
     const frames = memory(u(state, 292), (count - 2) * 24);
     if (!roots || !extra || !frames) return null;
     const primary = Array.from({ length: count - 2 }, (_, slot) => {
@@ -95,7 +96,7 @@ export async function inspectLayers(page, gui) {
       });
     }
     const counters = ['bytes', 'hits', 'builds', 'evictions', 'cursor', 'paint'];
-    return { primary, windows, focus: u(state, 296), cache: Object.fromEntries(counters.map((k, i) => [k, u(state, 304 + i * 4)])) };
+    return { primary, windows, capacity, focus: u(state, 296), cache: Object.fromEntries(counters.map((k, i) => [k, u(state, 304 + i * 4)])) };
   }, { runtime: gui.runtime, pd: gui.cpu.pd });
 }
 
