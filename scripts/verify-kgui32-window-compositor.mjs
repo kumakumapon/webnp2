@@ -66,6 +66,7 @@ try {
   await h.run(0, 'A:\\WORK\\KGWTEST.EXE');
   let s = await h.until(s => stats(s)?.[0] === 0x32544757 && stats(s)[1] === 2 &&
     s.layers?.windows.length === 2 && s.layers.windows.every(w => w.frame?.revision), 'Two SDK windows and primary committed');
+  assert.equal(s.layers.capacity, 2);
   const [, , caps, , first, second] = stats(s);
   assert.equal(caps & 768, 768);
   const parent = s.layers.primary[0];
@@ -108,6 +109,8 @@ try {
   s=await h.until(s=>s.layers?.windows.length===4&&s.layers.windows.every(w=>w.frame?.revision)&&
     s.layers.cache.evictions>priorEvictions,'Cache pressure evicts canvas pixels');
   assert(s.layers.cache.bytes<=cacheLimit);
+  assert(s.layers.capacity >= 4);
+  assert.equal(windowId(s,second).owner,0);
   const beforeReveal=s.layers.cache.builds;
   await h.key('c');
   s=await h.until(s=>stats(s)?.[1]===3&&!s.layers?.windows.length&&s.layers?.cache.builds>beforeReveal,'Reveal rebuilds evicted canvas');
@@ -164,6 +167,32 @@ try {
   await h.exit(vector);
   await h.unchangedFd();
   h.pass('Original v1 binary, modal save, focus ownership, popup dismissal, independent cursor and complete native cleanup');
+  await h.closeContext();
+  const wide = await h.bootHdd(fixture,true,32);
+  const initial = await h.until(s=>s.layers?.primary.length===4,'Four mixed owners');
+  const ids=[];
+  for(let owner=0;owner<4;owner++){
+    await h.click(initial.gui.width-360+owner*56+24,15);
+    await h.guiUntil(a=>a.active===owner+2,'DOS owner '+owner);
+    await h.key('CTRL+E');
+    await h.guiUntil(a=>a.lastKey===5,'End DOS owner '+owner);
+    await h.enterCommand('A:\\WORK\\KGWTEST.EXE');
+    const ready = n => s=>s.layers?.windows.filter(w=>w.owner===owner && w.frame?.revision).length===n;
+    await h.until(ready(2),'Two independent windows '+owner);
+    await h.key('p');
+    const current=await h.until(ready(4),'Four independent windows '+owner);
+    for(const id of ids)assert(windowId(current,id)?.frame?.revision);
+    ids.push(...current.layers.windows.filter(w=>w.owner===owner).map(w=>w.id));
+    assert.equal(new Set(ids).size,ids.length);
+    assert(current.layers.capacity>=ids.length);
+  }
+  await h.shot('sixteen-children.png');
+  await h.key('c');
+  const after=await h.until(s=>s.layers?.windows.length===12,'Close last four windows');
+  for(const id of ids.slice(0,12))assert(windowId(after,id)?.frame?.revision);
+  await h.exit(wide);
+  assertHddProtected(fixture,await h.disk('hdd'));
+  h.pass('Four owners grow the child table to sixteen, preserve earlier IDs and reclaim one group independently');
   await h.finish();
   await writeFile(join(output,'window-compositor.json'),JSON.stringify({video,legacySource:oldCommit,legacySha256:sha(legacy),cacheLimit},null,2)+'\n');
 } catch (error) {

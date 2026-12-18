@@ -111,10 +111,9 @@ async function lifecycle(){
  const vector=await h.bootHdd(undefined,true,32);await until(s=>s.expanded.capacity===4,'four-slot desktop');
  for(let id=0;id<4;id++){let s=last;await h.click(s.gui.width-360+id*56+24,15);await until(s=>s.expanded.slots[id].state===2,'DOS '+id);await focus(id);await h.key('CTRL+E');await until(s=>s.expanded.slots[id].state===0,'End DOS '+id);await run(id,'KGIMAGE.EXE');await until(s=>accepted(s,id),'Images '+id);}
  let s=await until(s=>s.bitmaps.every((b,i)=>accepted(s,i)),'four independent images');
- // Owners 2 and 3 restore their own page tables into one staging area.
+ // All four PM32 owners restore their own page tables into one staging area.
  const {slots}=s.expanded;
- assert.equal(slots[2].pd,slots[3].pd);
- assert.equal(new Set(slots.map(v=>v.pd)).size,3);
+ assert.equal(new Set(slots.map(v=>v.pd)).size,1);
  assert(slots.every(v=>v.pd&&v.pm.handle&&v.pm.locked&&v.physical>=0x100000));
  assert.equal(new Set(slots.map(v=>v.physical)).size,4);
  assert.equal(new Set(slots.map(v=>v.pm.handle)).size,4);
