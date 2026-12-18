@@ -84,10 +84,49 @@ async function lifecycle(){
  vector=await h.bootHdd(undefined,true,24);s=await until(s=>s.gui.app?.frames&&s.capacity===2,'24 MiB two-slot fallback');await h.key('F2');await h.key('T');await until(s=>s.slots.length===2&&s.slots.every(v=>v.state===1&&v.counter>0),'fallback workers');await h.exit(vector);await h.closeContext();pass('24 MiB rejects expansion, retains both working slots and restores memory exactly');
  vector=await h.boot(null,h.legacy,32);s=await until(s=>s.capacity===4,'complete FD four-slot boot');await h.key('F2');await h.key('T');await until(s=>s.slots.every(v=>v.state===1&&v.counter>0),'FD four workers');await finish(vector,h.legacy,true);pass('The complete standalone FD also supports four slots without any HDD');
 }
+async function expandDos(){
+ const openTasks=()=>h.click(200,14);
+ const add=async id=>{
+  await openTasks();
+  if(id&1)await h.key('D');else await h.click(70,311);
+  return until(s=>s.gui.app?.active===id+2&&s.slots[id]?.kind===0&&s.slots[id].state===2,'DOS shell '+(id+1));
+ };
+ const close=async id=>{
+  await h.chord('GRPH','F4');
+  await until(s=>s.slots[id]?.state===0&&s.gui.app.active!==id+2,'Close DOS '+(id+1));
+ };
+ await add(0);
+ const pair=await add(1);
+ await add(2);
+ const four=await add(3);
+ assert.equal(four.capacity,4);
+ assert.equal(new Set(four.slots.map(v=>v.pd)).size,4);
+ assert.equal(new Set(four.slots.map(v=>v.physical)).size,4);
+ await h.type('ECHO BANK4\r');
+ await until(s=>s.slots[3].screen.includes('BANK4')&&s.slots[3].state===2,'Input to fourth DOS shell');
+ await h.shot('four-dos-on-demand.png');
+ await openTasks();await h.key('M');
+ await h.key('ESC');
+ await until(s=>s.capacity===4&&s.slots.every((v,i)=>v.state===2&&v.generation===four.slots[i].generation),'Reclaim preserves live DOS owners');
+ await close(3);
+ await h.click(four.gui.width-360+2*56+24,15);
+ await until(s=>s.gui.app.active===4,'Focus third DOS shell');
+ await close(2);
+ await openTasks();await h.click(212,311);
+ const reduced=await until(s=>s.capacity===2&&s.slots.every((v,i)=>v.generation===pair.slots[i].generation&&v.state===2),'Release DOS bank and keep first pair');
+ assert.equal(reduced.gui.cookie,pair.gui.cookie);
+ await h.key('ESC');
+ const again=await add(2);
+ assert.notEqual(again.slots[2].generation,four.slots[2].generation);
+ pass('16 MiB normal boot expands to four DOS owners, trims to two and reopens without replacing peers');
+}
 async function compact(){
  const original=await readFile(new URL('../public/kgui32/'+m.standalone_hdd.image,import.meta.url));
  const vector=await h.bootHdd(original);
  const defaultSession=await until(s=>s.capacity===2&&s.profile===16&&s.gui.ready,'default 16 MiB desktop');
+ await expandDos();
+ // The reloaded guest resets its relative mouse origin, the browser does not.
+ await h.point(320,200); // Initial guest coordinates on both PEGC and Cirrus.
  await h.exit(vector);
  await h.page().waitForFunction(()=>window.np2debug.np2.getScreenText().text.includes('KGUI32 DONE'));
  await h.page().evaluate(cookie=>{

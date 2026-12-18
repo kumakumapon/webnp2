@@ -186,6 +186,11 @@ async function verify(memory) {
     await h.guiUntil(a=>a.active===14,'Focus thirteenth owner on page three');
     await h.chord('GRPH','F4');
     await until(s=>s.slots[12].state===0&&!s.slots[12].handle&&!s.slots[12].window.open,'Release thirteenth owner');
+    await tap(full.gui,200,14);
+    await tap(full.gui,212,311);
+    const trimmed=await until(s=>s.directory.capacity===12&&s.count===14,'Reclaim closed thirteenth host and GUI pages');
+    assert.ok(trimmed.slots.every((v,i)=>registered(v)&&v.generation===full.slots[i].generation));
+    await h.key('ESC');
     await launch('clock');
     const next=await until(s=>registered(s.slots[12])&&s.slots[12].program==='KGCLOCK.EXE','Recycle thirteenth slot');
     for (const key of [s=>s.generation,s=>s.window.id,s=>s.client.token]) assert.notEqual(key(next.slots[12]),key(full.slots[12]));
