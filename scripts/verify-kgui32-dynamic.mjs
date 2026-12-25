@@ -39,7 +39,7 @@ async function inspect() {
     let directory;
     for (let at = manager.indexOf('K32MUX03'); at !== -1; at = manager.indexOf('K32MUX03', at + 1)) {
       const capacity = word(manager, at + 12);
-      if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 40) continue;
+      if (word(manager, at + 8) !== 3 || word(manager, at + 10) !== 24 || capacity < 2 || capacity > 256) continue;
       const legacy = dword(manager, at + 20);
       if (read(legacy, 8) !== 'K32MUX02' || word(read(legacy + 22, 2), 0)) return null;
       directory = { address: at + 0x10000, capacity, limit: word(manager, at + 14), entries: dword(manager, at + 16) };
@@ -82,6 +82,7 @@ async function inspect() {
       const at = (i + 2) * stride;
       slots.push({
         index: i, state: word(view, 0), physical: dword(view, 16),
+        echoed: i === 11 && read(dword(entry, 0) + 44, 2000).split('TWELVE').length >= 3,
         generation: dword(usage, 0), runs: dword(usage, 8), kib: word(usage, 20),
         program: usage.slice(44, 60).split('\0')[0],
         handle: word(pm, 40), locked: word(pm, 42), cs: dword(pm, 380), error: dword(pm, 16),
@@ -131,11 +132,34 @@ async function closeExtraDos() {
 async function verifyDos() {
   const original = await readFile(new URL('../public/kgui32/' + h.manifest.standalone_hdd.image, import.meta.url));
   const vector = await h.bootHdd(original, true, 16);
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 12; i++) {
     await h.click(200, 14);
     await h.key('D');
     await until(s => s.slots[i]?.state === 2 && s.gui.app.active === i + 2, 'DOS ' + (i + 1));
   }
+  const twelve = await until(s => s.slots.length === 12 && s.slots.every(v => v.state === 2 && v.kib > 0), 'Twelve DOS sessions');
+  assert.equal(new Set(twelve.slots.map(v => v.physical)).size, 12);
+  assert.equal(new Set(twelve.slots.map(v => v.generation)).size, 12);
+  await h.type('ECHO TWELVE\r');
+  await until(s => s.slots[11].runs > twelve.slots[11].runs && s.slots[11].state === 2 && s.slots[11].echoed, 'Read back twelfth DOS output');
+  await h.shot('twelve-dos.png');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[11].state === 0, 'Close twelfth');
+  await h.click(200, 14);
+  await h.click(260, 75);
+  await h.click(80, 246);
+  await h.guiUntil(a => a.active === 12, 'Focus eleventh on page two');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[10].state === 0, 'Close eleventh');
+  await h.click(200, 14);
+  await h.key('M');
+  const reclaimed = await until(s => s.directory.capacity === 10, 'Release sixth DOS bank');
+  assert.ok(reclaimed.slots.every((v, i) => v.generation === twelve.slots[i].generation && v.state === 2));
+  await h.key('ESC');
+  await h.click(200, 14);
+  await h.click(260, 75);
+  await h.click(80, 212);
+  await h.guiUntil(a => a.active === 11, 'Return to tenth');
   const ten = await until(s => s.slots.length === 10 && s.slots.every(v => v.state === 2 && v.kib > 0), 'Ten DOS sessions');
   assert.equal(new Set(ten.slots.map(v => v.physical)).size, 10);
   assert.equal(new Set(ten.slots.map(v => v.generation)).size, 10);
@@ -194,7 +218,7 @@ async function verifyDos() {
   await h.exit(vector);
   assertHddProtected(original, await h.disk('hdd'));
   await h.closeContext();
-  h.pass('Ten V86 sessions at 16 MiB with pairwise reclamation');
+  h.pass('Twelve V86 sessions at 16 MiB with pairwise reclamation');
 }
 
 async function verify(memory) {
@@ -202,7 +226,8 @@ async function verify(memory) {
   const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
   const vector = await h.bootHdd(original,true,memory);
   const empty = await until(s => s.directory.capacity === (memory===32?4:2), 'Automatic expansion at '+memory+' MiB');
-  assert.equal(empty.directory.limit, 40);
+  assert.equal(empty.directory.limit, h.manifest.runtime_profiles.slot_limit);
+  assert.ok(empty.directory.limit > 40);
 
   for (const [i, [query, program]] of apps.entries()) {
     await launch(query);
