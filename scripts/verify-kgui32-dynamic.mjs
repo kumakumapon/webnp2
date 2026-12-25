@@ -131,11 +131,35 @@ async function closeExtraDos() {
 async function verifyDos() {
   const original = await readFile(new URL('../public/kgui32/' + h.manifest.standalone_hdd.image, import.meta.url));
   const vector = await h.bootHdd(original, true, 16);
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 10; i++) {
     await h.click(200, 14);
     await h.key('D');
     await until(s => s.slots[i]?.state === 2 && s.gui.app.active === i + 2, 'DOS ' + (i + 1));
   }
+  const ten = await until(s => s.slots.length === 10 && s.slots.every(v => v.state === 2 && v.kib > 0), 'Ten DOS sessions');
+  assert.equal(new Set(ten.slots.map(v => v.physical)).size, 10);
+  assert.equal(new Set(ten.slots.map(v => v.generation)).size, 10);
+  await h.type('ECHO TENTH\r');
+  await until(s => s.slots[9].runs > ten.slots[9].runs && s.slots[9].state === 2, 'Run in tenth DOS slot');
+  await h.shot('ten-dos.png');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[9].state === 0, 'Close tenth');
+  await h.click(200, 14);
+  await h.click(260, 75);
+  await h.click(80, 178);
+  await h.guiUntil(a => a.active === 10, 'Focus ninth on page two');
+  await h.chord('GRPH', 'F4');
+  await until(s => s.slots[8].state === 0, 'Close ninth');
+  await h.click(200, 14);
+  await h.key('M');
+  const reduced = await until(s => s.directory.capacity === 8 && s.gui.cpu.heapPages < ten.gui.cpu.heapPages,
+    'Release fifth DOS bank and desktop heap pages');
+  assert.ok(reduced.slots.every((v, i) => v.generation === ten.slots[i].generation && v.state === 2));
+  await h.key('ESC');
+  await h.click(200, 14);
+  await h.click(260, 75);
+  await h.click(80, 144);
+  await h.guiUntil(a => a.active === 9, 'Return to eighth');
   const eight = await until(s => s.slots.length === 8 && s.slots.every(v => v.state === 2 && v.kib > 0), 'Eight DOS sessions');
   assert.equal(new Set(eight.slots.map(v => v.physical)).size, 8);
   assert.equal(new Set(eight.slots.map(v => v.generation)).size, 8);
@@ -170,7 +194,7 @@ async function verifyDos() {
   await h.exit(vector);
   assertHddProtected(original, await h.disk('hdd'));
   await h.closeContext();
-  h.pass('Eight V86 sessions at 16 MiB with pairwise reclamation');
+  h.pass('Ten V86 sessions at 16 MiB with pairwise reclamation');
 }
 
 async function verify(memory) {

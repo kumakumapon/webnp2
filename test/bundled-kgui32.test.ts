@@ -69,7 +69,7 @@ describe('independent native PM32 GUI image',()=>{
   expect(manifest.files_manager).toMatchObject({breadcrumbs:true,drive_panel:true,system_files_visible_by_default:false,tmp_text_preview_bytes:1048576,tmp_text_search:true});
   expect(manifest.settings).toMatchObject({executable:'KGSET.EXE',shortcut:'F9',boot_files:['CONFIG.SYS','AUTOEXEC.BAT'],apply_after_reboot:true});
   expect(manifest.memo).toEqual({executable:'KGEDIT.EXE',shortcut:'F4',work_file:'NOTE.TXT'});
-  expect(manifest.runtime_profiles).toEqual({dynamic_pm32:true,slot_limit:40,dos_slot_limit:8,low_xms_kib:1024,reclaim:true,directory_version:3,default:{extended_memory_mb:16,application_slots:2},expanded:{extended_memory_mb:32,application_slots:4},manager_version:2,manager_bytes:264,pm32_private_bytes:4194304,high_memory_driver:'KXMS32.SYS',capture_driver:'KXHIGH.SYS',physical_ceiling:33554432});expect(manifest.dedicated_gui_context).toBe(true);expect(manifest.application_slots).toBe(2);expect(manifest.gui_bits).toBe(32);expect(manifest.dos_files_read_only).toBe(false);expect(manifest.workspace_save_api).toBe(1);expect(manifest.workspace_information_api).toBe(1);expect(manifest.writable_workspace).toBe('auto: verified HDD / WORK');expect(manifest.workspace_fd_fallback).toBe('A:\\WORK');expect(manifest.root_browser_read_only).toBe(true);
+  expect(manifest.runtime_profiles).toEqual({dynamic_pm32:true,slot_limit:40,dos_slot_limit:10,low_xms_kib:1024,reclaim:true,directory_version:3,default:{extended_memory_mb:16,application_slots:2},expanded:{extended_memory_mb:32,application_slots:4},manager_version:2,manager_bytes:264,pm32_private_bytes:4194304,high_memory_driver:'KXMS32.SYS',capture_driver:'KXHIGH.SYS',physical_ceiling:33554432});expect(manifest.dedicated_gui_context).toBe(true);expect(manifest.application_slots).toBe(2);expect(manifest.gui_bits).toBe(32);expect(manifest.dos_files_read_only).toBe(false);expect(manifest.workspace_save_api).toBe(1);expect(manifest.workspace_information_api).toBe(1);expect(manifest.writable_workspace).toBe('auto: verified HDD / WORK');expect(manifest.workspace_fd_fallback).toBe('A:\\WORK');expect(manifest.root_browser_read_only).toBe(true);
   expect(manifest.omitted_base_fixtures).toEqual(['DATA32.BIN']);
   expect(manifest.files.some((f:{name:string})=>f.name==='DATA32.BIN')).toBe(false);
   const disk=openDiskImage(image,manifest.image),old=openDiskImage(readFileSync('public/k386/'+base.image),base.image);
@@ -137,7 +137,7 @@ describe('independent native PM32 GUI image',()=>{
   expect(new Set(chart.subarray(chartInfo.getUint32(10,true))).size).toBe(256);
   const sample=fatReadFile(disk,'SAMPLE.BMP');expect(sample[0]).toBe(66);expect(sample[1]).toBe(77);
   const packed=Buffer.from(fatReadFile(disk,'KGIMAGE.EXE'));expect(packed.readUInt32LE(92)).toBe(495);const elf=packed.subarray(packed.readUInt32LE(84)),ph=elf.readUInt32LE(28);expect(elf.readUInt32LE(ph+28)).toBe(16);expect(elf.readUInt32LE(ph+8)%4096).toBe(0);
-  expect(manifest.application_distribution.legacy_fd_free_bytes).toBeGreaterThanOrEqual(8192);
+  expect(manifest.application_distribution.legacy_fd_free_bytes).toBeGreaterThanOrEqual(24*1024);
  });
  it('ships protected processes and stream-aware shell on HDD and complete FD',()=>{
   if(!manifest.enabled)return;
@@ -145,7 +145,8 @@ describe('independent native PM32 GUI image',()=>{
   expect(manifest.image_transport).toMatchObject({request_bytes:3144,status_header_bytes:72,control_reply_bytes:72,successful_upload_roundtrip_bytes:3216,metrics_record:'KGXFER01'});
   expect(manifest.process_api).toMatchObject({shell_pipeline_commands:3,background_jobs:1,separate_console_stderr:true,independent_ipc:'receiver-admits-live-peer'});
   expect(manifest.fd_omitted_diagnostics).toEqual(['MEM32.EXE','XARRAY32.EXE','K32MIX.COM','KRESCHK.COM','K32MEM.EXE','K32CPU.COM',
-   'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE']);
+   'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE',
+   'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM']);
   expect(manifest.fd_omitted_aliases).toEqual(['EDIT98.EXE']);
   for(const [image,prefix] of [[manifest.image,''],[manifest.standalone_hdd.image,'APPS/']]){
    const d=openDiskImage(readFileSync('public/kgui32/'+image),image);
@@ -161,6 +162,9 @@ describe('independent native PM32 GUI image',()=>{
   const excluded=[...manifest.fd_omitted_diagnostics,...manifest.fd_omitted_aliases];
   expect(fatList(fd,'/').some(e=>excluded.includes(e.name))).toBe(false);
   expect(fatReadFile(fd,'EDIT.EXE')).toEqual(fatReadFile(hd,'EDIT98.EXE'));
+  for(const name of ['FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM']){
+   expect(fatReadFile(hd,name).length).toBeGreaterThan(100);
+  }
   expect(fatReadFile(hd,'MEM32.EXE').length).toBeGreaterThan(65536);
   for(const name of ['K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE'])
    expect(fatReadFile(hd,name).length).toBeGreaterThan(100);
