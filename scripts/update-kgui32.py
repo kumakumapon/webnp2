@@ -66,7 +66,8 @@ RELOCATED = ('KGCALC.EXE', 'KGCLOCK.EXE', 'KGCAL.EXE', 'KGSET.EXE', 'KGFILES.EXE
 # on their own disks. The complete GUI floppy still includes EDIT.EXE.
 FD_OMITTED_DIAGNOSTICS = ('MEM32.EXE', 'XARRAY32.EXE', 'K32MIX.COM', 'KRESCHK.COM', 'K32MEM.EXE', 'K32CPU.COM',
                           'K386TEST.COM', 'XARRAY.EXE', 'BADABI.EXE', 'BADENT.EXE',
-                          'BADELF.EXE', 'BADOVR.EXE', 'BADSIZE.EXE', 'BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE', 'HEAP32.EXE')
+                          'BADELF.EXE', 'BADOVR.EXE', 'BADSIZE.EXE', 'BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE', 'HEAP32.EXE',
+                          'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM')
 FD_OMITTED_ALIASES = ('EDIT98.EXE',)
 FD_OMITTED = FD_OMITTED_DIAGNOSTICS + FD_OMITTED_ALIASES
 FD_KDESK_GUIDE = (
@@ -216,8 +217,8 @@ def main():
         [(name,data) for name,data in fd_files.items() if name not in excluded and name not in FD_OMITTED],
         kernel=files['MSDOS.SYS'],command=files['COMMAND.COM'],autoexec=autoexec)
     entries.append(add_workspace(image))
-    if fd_free(image) < 8192:
-        raise ValueError(f'The complete KGUI32 FD needs 8 KiB free in Work, has {fd_free(image)} bytes')
+    if fd_free(image) < 24*1024:
+        raise ValueError(f'The complete KGUI32 FD needs 24 KiB free in Work, has {fd_free(image)} bytes')
     sha = hashlib.sha256(image).hexdigest()
     destination = root/'public/kgui32'
     destination.mkdir(exist_ok=True)
@@ -245,7 +246,7 @@ def main():
         'source_commit':commit,'source_dirty':dirty,
         'base_image_sha256':base['sha256'],'omitted_base_fixtures':['DATA32.BIN'],'files':entries,'extended_memory_mb':16,
         'gui_bits':32,'dedicated_gui_context':True,'application_slots':2,
-        'runtime_profiles':{'dynamic_pm32':True,'slot_limit':40,'dos_slot_limit':8,'low_xms_kib':1024,'reclaim':True,'directory_version':3,
+        'runtime_profiles':{'dynamic_pm32':True,'slot_limit':40,'dos_slot_limit':10,'low_xms_kib':1024,'reclaim':True,'directory_version':3,
                             'default':{'extended_memory_mb':16,'application_slots':2},
                             'expanded':{'extended_memory_mb':32,'application_slots':4},
                             'manager_version':2,'manager_bytes':264,'pm32_private_bytes':4194304,
