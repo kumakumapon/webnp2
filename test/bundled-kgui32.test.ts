@@ -146,7 +146,8 @@ describe('independent native PM32 GUI image',()=>{
   expect(manifest.process_api).toMatchObject({shell_pipeline_commands:3,background_jobs:1,separate_console_stderr:true,independent_ipc:'receiver-admits-live-peer'});
   expect(manifest.fd_omitted_diagnostics).toEqual(['MEM32.EXE','XARRAY32.EXE','K32MIX.COM','KRESCHK.COM','K32MEM.EXE','K32CPU.COM',
    'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE',
-   'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM']);
+   'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
+   'PORT.EXE','FPU.EXE','TIMER.EXE','MEMORY.EXE','PROCESS.EXE','INTWAIT.EXE']);
   expect(manifest.fd_omitted_aliases).toEqual(['EDIT98.EXE']);
   for(const [image,prefix] of [[manifest.image,''],[manifest.standalone_hdd.image,'APPS/']]){
    const d=openDiskImage(readFileSync('public/kgui32/'+image),image);
@@ -162,7 +163,8 @@ describe('independent native PM32 GUI image',()=>{
   const excluded=[...manifest.fd_omitted_diagnostics,...manifest.fd_omitted_aliases];
   expect(fatList(fd,'/').some(e=>excluded.includes(e.name))).toBe(false);
   expect(fatReadFile(fd,'EDIT.EXE')).toEqual(fatReadFile(hd,'EDIT98.EXE'));
-  for(const name of ['FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM']){
+  for(const name of ['FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
+   'PORT.EXE','FPU.EXE','TIMER.EXE','MEMORY.EXE','PROCESS.EXE','INTWAIT.EXE']){
    expect(fatReadFile(hd,name).length).toBeGreaterThan(100);
   }
   expect(fatReadFile(hd,'MEM32.EXE').length).toBeGreaterThan(65536);

@@ -95,8 +95,17 @@ try{
  await click(width/2,height-56);
  await click(cx+44,cy+214);
  await click(cx+290,cy+182);s=await until(s=>s.cpu.views[1].state===4&&s.cpu.views[1].generation!==faultGeneration,'restart exact faulting client');
- await key('CTRL+L');await type('KGCLOCK.EXE\r');s=await until(s=>live(s,1,0x324b474b),'recover with fresh clock');assert.equal(s.apps[0].value,42);
- pass('client #PF reclaims its private pages/window, exact restart changes generation, and peer/desktop survive recovery');
+ const repeatedFault=s.cpu.views[1].generation;
+ assert.equal(s.cpu.views[1].fault,14);assert.equal(s.cpu.diagnostics[1].pm32.handle,0);
+ // The same bad argument faults again. Retry from Task manager without typing a command.
+ await click(width/2,height-56);await click(200,14);await click(270,144);
+ await page.screenshot({path:join(output,'recover-faulted-client.png')});
+ await click(80,110);
+ s=await until(s=>live(s,1,0x324b474b)&&s.cpu.views[1].generation!==repeatedFault,'Task manager restarts faulted clock without arguments');
+ assert.equal(s.cpu.views[0].generation,generations[0]);assert.equal(s.apps[0].value,42);
+ assert.equal(s.gui.ready,1);assert.ok(live(s,0,0x3243474b));
+ snapshots.push({label:'recovered clock beside original calculator',...s});
+ pass('client #PF frees its private pages, exact restart repeats the fault, and Task manager recovers a fresh generation without affecting the peer');
  // GUI + an actual DOS session, with the calculator's private state preserved.
  await key('CTRL+E');await until(s=>s.cpu.views[1].state===0,'end recovered clock');await key('CTRL+L');await type('KSH.EXE\r');
  s=await until(s=>s.cpu.views[1].kind===0&&s.cpu.views[1].screen.includes('K386 DOS shell'),'GUI and DOS shell');
