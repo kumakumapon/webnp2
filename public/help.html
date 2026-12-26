@@ -357,7 +357,7 @@
               <code>Ctrl+Shift+K</code> の後に 1・2 で切替、M で移動できます。下線は窓のある作業スペースを示します。
               通常起動では空きメモリに応じて32bitアプリの実行枠を追加します。
               画面上部の使用中／確保済みの枠数をタップするとタスク管理が開きます。
-              「DOS追加」（D）でDOS端末を開きます。空き枠が足りないときは、通常メモリとXMSに余裕があれば共用枠を2枠ずつ追加します。タスク管理で通常メモリの最大連続空き領域、空きXMS、各アプリの使用量、96 KiBのアプリを追加できる本数の目安を確認できます。「メモリ解放」（M）で描画キャッシュと末尾の空き枠を回収できます。
+              「DOS追加」（D）でDOS端末を開きます。空き枠が足りないときは、通常メモリとXMSに余裕があれば共用枠を2枠ずつ追加します。タスク管理で通常メモリの最大連続空き領域、XMSの最大連続空き領域と空き合計、各アプリの使用量、96 KiBのアプリを追加できる本数の目安を確認できます。「メモリ解放」（M）で描画キャッシュと末尾の空き枠を回収できます。
               7枠目以降は「次のページ」または左右キーで表示できます。
               検証済みHDDでは「設定 → デスクトップ設定 → デスクトップと起動」で「起動：前回の作業」を選び、「設定を適用」を押します。
               正常終了後、次の起動で対応アプリを各1窓、元の作業スペースと配置で開きます。文書や未保存の内容は復元されません。
@@ -499,7 +499,7 @@
               An underline marks a workspace with open windows.
               Normal boot adds 32-bit application slots as needed, subject to available memory.
               Tap the slot counter at the top to open Task manager.
-              New DOS (D) opens a terminal. Shared slots grow in pairs when conventional memory and XMS permit. Task manager shows the largest free DOS block, free XMS, memory per app and an estimate of how many more 96 KiB apps fit. Free RAM (M) releases drawing caches and unused trailing slots.
+              New DOS (D) opens a terminal. Shared slots grow in pairs when conventional memory and XMS permit. Task manager shows the largest free DOS block, the largest free XMS block, total free XMS, memory per app and an estimate of how many more 96 KiB apps fit. Free RAM (M) releases drawing caches and unused trailing slots.
               Use Next page or the arrow keys to browse six slots per page. On a verified HDD, go to Settings → Desktop preferences → Desktop and startup.
               Select “Start: Last session” and apply preferences. After a clean exit, the next boot reopens one window per supported app
               with its workspace and layout. Save your documents before exiting. Documents and unsaved edits are not restored.

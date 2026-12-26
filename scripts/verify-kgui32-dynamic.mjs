@@ -65,7 +65,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 276);
+    const state = desktop(0x800000 + firstWritable * 4096, 348);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -91,7 +91,9 @@ async function inspect() {
         client: { generation: get(client, 16), token: get(client, 20), revision: get(client, 24) },
       });
     }
-    return { gui, count, directory, windows, slots, result: state.getInt32(272, true) };
+    if (get(state, 328) !== 0x314d474b) return null;
+    const ram = { free: get(state, 332), largest: get(state, 336), dos: get(state, 340), estimate: get(state, 344) };
+    return { gui, count, directory, windows, slots, ram, result: state.getInt32(272, true) };
   }, gui);
 }
 
@@ -225,6 +227,7 @@ async function verify(memory) {
   const profile = h.manifest.standalone_hdd;
   const original = await readFile(new URL('../public/kgui32/' + profile.image, import.meta.url));
   const vector = await h.bootHdd(original,true,memory);
+  const recovery = [];
   const empty = await until(s => s.directory.capacity === (memory===32?4:2), 'Automatic expansion at '+memory+' MiB');
   assert.equal(empty.directory.limit, h.manifest.runtime_profiles.slot_limit);
   assert.ok(empty.directory.limit > 40);
@@ -265,6 +268,10 @@ async function verify(memory) {
 
   await tap(eight.gui,200,14);
   await tap(eight.gui,260,75);
+  const sampled = await until(s => s.ram.free < empty.ram.free && s.ram.dos < empty.ram.dos, 'Task manager memory sample');
+  assert.ok(sampled.ram.free <= memory * 1024 && sampled.ram.largest <= sampled.ram.free);
+  assert.ok(sampled.ram.dos <= 640 && sampled.ram.estimate <= empty.directory.limit);
+  if (memory === 32) assert.ok(sampled.ram.largest < sampled.ram.free, 'Separate XMS pools are not one contiguous block');
   await h.page().screenshot({path:join(output,'task-page-two-'+memory+'.png')});
   await tap(eight.gui,90,110);
   await h.guiUntil(app=>app.active===8,'Task page two focuses Editor');
@@ -320,22 +327,58 @@ async function verify(memory) {
   if (memory === 16) {
     for (let i = 8; i < empty.directory.limit; i++) {
       await launch('files');
-      pressure = await until(s => s.result === -8 || (registered(s.slots[i]) && s.slots[i].program === 'KGFILES.EXE'),
-        'Launch or refuse another Files process');
+      // The desktop may report -8 before it has published the trimmed
+      // directory or polled XMS again. Wait for the same workload as the
+      // last successful launch before recording the low-memory sample.
+      pressure = await until(s => (s.result === -8 && s.directory.capacity === i &&
+        s.ram.free < sampled.ram.free && s.slots.every(registered)) ||
+        (registered(s.slots[i]) && s.slots[i].program === 'KGFILES.EXE'),
+        'Launch Files or roll back the refused entry');
       if (pressure.result === -8) break;
     }
     assert.equal(pressure.result, -8, 'XMS pressure refuses the next process before reaching the slot limit');
     assert(pressure.directory.capacity < empty.directory.limit);
-    const refused = pressure.slots.at(-1);
-    assert.equal(refused.state, 0);
-    assert.equal(refused.handle, 0);
-    assert.equal(refused.window.open, 0);
+    // The failed launch must roll back its speculative host and GUI entries.
+    const count = pressure.directory.capacity;
+    assert.ok(count > recycled.slots.length && pressure.slots.every(registered));
+    const tail = count - 1;
+    assert.equal(pressure.slots[tail].program, 'KGFILES.EXE');
     for (const [i, slot] of recycled.slots.entries()) {
       assert.equal(pressure.slots[i].generation, slot.generation);
       assert.equal(pressure.slots[i].window.id, slot.window.id);
       assert.equal(pressure.slots[i].client.token, slot.client.token);
     }
-    h.pass('Window IDs change on reuse, existing owners survive an XMS refusal and no window or handle leaks from the failed launch');
+    let current = pressure;
+    for (let cycle = 0; cycle < 3; cycle++) {
+      await until(s => s.gui.app.active === tail + 2, 'Files still focused after launch or refusal');
+      await h.chord('GRPH', 'F4');
+      await until(s => !s.slots[tail] || (!s.slots[tail].handle && !s.slots[tail].state && !s.slots[tail].window.open),
+        'Close Files and release its XMS handle');
+      await tap(current.gui, 200, 14);
+      await h.key('M');
+      const trimmed = await until(s => s.directory.capacity === tail && s.ram.free > pressure.ram.free,
+        'Return conventional pages and XMS after pressure');
+      assert.equal(trimmed.directory.entries, pressure.directory.entries);
+      if (tail === sampled.slots.length) assert.equal(trimmed.ram.free, sampled.ram.free, 'Return to eight-app XMS usage');
+      if (cycle) {
+        assert.equal(trimmed.ram.free, recovery[0].ram.free, 'No XMS lost across equal workloads');
+        assert.equal(trimmed.ram.largest, recovery[0].ram.largest, 'Largest free XMS block restored');
+        assert.equal(trimmed.ram.dos, recovery[0].ram.dos, 'Largest free DOS block restored');
+      }
+      recovery.push({ ram: trimmed.ram, generation: current.slots[tail].generation });
+      await h.key('ESC');
+      await launch('files');
+      const next = await until(s => registered(s.slots[tail]) && s.slots[tail].generation !== current.slots[tail].generation,
+        'Reopen Files after pressure, cycle ' + (cycle + 1));
+      assert.equal(next.result, 0);
+      assert.equal(next.directory.entries, pressure.directory.entries);
+      assert.equal(next.slots[tail].program, 'KGFILES.EXE');
+      assert.notEqual(next.slots[tail].client.token, current.slots[tail].client.token);
+      await until(s => trimmed.slots.every((peer, i) => registered(s.slots[i]) &&
+        s.slots[i].generation === peer.generation && s.slots[i].runs > peer.runs), 'Surviving windows keep running');
+      current = next;
+    }
+    h.pass('XMS refusal rolls back, peers survive and repeated launch, trim and recovery preserve memory');
   }
   await h.exit(vector);
   const released = Buffer.from(await h.page().evaluate(address =>
@@ -344,7 +387,7 @@ async function verify(memory) {
   assert.equal(released.readUInt32LE(4), 0);
   await h.unchangedFd();
   assertHddProtected(original, await h.disk('hdd'));
-  await writeFile(join(output, `dynamic-resources-${memory}.json`), JSON.stringify({ eight, recycled, pressure }, null, 2) + '\n');
+  await writeFile(join(output, `dynamic-resources-${memory}.json`), JSON.stringify({ eight, recycled, pressure, recovery, initial: empty.ram, sampled: sampled.ram }, null, 2) + '\n');
   h.pass('Exit restores DOS conventional memory, XMS, driver vectors and protected HDD contents');
   await h.closeContext();
 }
