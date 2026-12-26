@@ -82,6 +82,20 @@ FD_KDESK_GUIDE = (
     b'The full KDESK.TXT guide is on the HDD and the KDESK boot disk.\r\n'
 )
 
+PACKAGES = ('KGTIMER', 'KGNOTES')
+
+def application_package(source, stem):
+    # Tag a conventional K32EXE01 without modifying the executable payload.
+    # The guest checks the ID and the FNV checksum before copying any bytes.
+    body = bytearray((source/'tools/kgui32/build'/(stem+'.EXE')).read_bytes())
+    if len(body) > 65536 or body[72:80] != b'K32EXE01':
+        raise ValueError(f'Invalid optional application {stem}')
+    checksum = 2166136261
+    for byte in body[96:]:
+        checksum = ((checksum ^ byte) * 16777619) & 0xffffffff
+    body[40:72] = f'{stem:<8}{checksum:08X}'.encode('ascii').ljust(32, b'\0')
+    return bytes(body)
+
 def application_hdd(root, destination, files):
     # Build offline from a NEW marked volume. No mounted/user image is opened.
     temporary = workspace_hdd(root, destination)
@@ -103,7 +117,7 @@ def application_hdd(root, destination, files):
         struct.pack_into('<HH', image, directory+offset+24, 0x21, cluster)
     next_cluster = 5
     entries = []
-    for index, name in enumerate((*RELOCATED, 'KGAPPS.DAT')):
+    for index, name in enumerate((*RELOCATED, 'KGAPPS.DAT', *(stem+'.KGP' for stem in PACKAGES))):
         content = files[name]
         count = (len(content)+4095)//4096
         first = next_cluster
@@ -227,7 +241,9 @@ def main():
     name = f'kgui32-{sha[:12]}.xdf'
     (destination/name).write_bytes(image)
     registry = (source/'tools/kgui32/build/KGAPPS.DAT').read_bytes()
-    app_hdd = application_hdd(root, destination, {**files, 'KGAPPS.DAT': registry})
+    packages = {stem+'.KGP': application_package(source, stem) for stem in PACKAGES}
+    app_hdd = application_hdd(root, destination, {**files, 'KGAPPS.DAT': registry, **packages})
+    app_hdd['packages'] = list(packages)
     app_hdd['registry'] = {'path': 'APPS/KGAPPS.DAT', 'version': 1,
                            'entries': (len(registry)-8)//68, 'sha256': hashlib.sha256(registry).hexdigest()}
     boot_hdd = standalone_hdd(source, destination, app_hdd, files, autoexec)
@@ -266,7 +282,7 @@ def main():
         'ui_language':{'version':1,'languages':['en','ja'],'default':'en','switch':'F8','live_apps':True,'preserves_document_and_composition':True},
         'fd_omitted_diagnostics':list(FD_OMITTED_DIAGNOSTICS),
         'fd_omitted_aliases':list(FD_OMITTED_ALIASES),
-        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':8,'root_records':4,'child_records':4,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':4,'pipes':4,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':3,'background_jobs':1,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
+        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':12,'shared_records':True,'max_children':10,'broker_version':2,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':8,'message_pool':16,'pipes':6,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':4,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
         'dos_terminal_modes':{'version':2,'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
             'columns':[40,80],'rows':[20,25],'gaiji_glyphs':188,'private_vram_bytes':262144,'graphics_pages':2,'independent_access_display_pages':True,'backing_bytes':950272,'private_glyph_offset':675840,'extended_diagnostic':'KVEXT.COM','bios18_functions':[10,11,12,13,14,17,18,19,22,64,65,66],'keyboard_functions':[0,1,2,3,5],'dos_console_flush':True,'word_io_ports':[96,98,160,162,164,166],'denied_io_widths':[32],
             'graphics_max_width':640,'graphics_max_height':400,'graphics_colors':16,

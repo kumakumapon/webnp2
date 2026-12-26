@@ -87,6 +87,97 @@ function catalogFixture(slot,label,total=12){
  bytes.writeUInt32LE(8+68*total,entry+28);
  return bytes;
 }
+// Only the two user-installed EXEs may be added under APPS. The full
+// consistency scan also checks file lengths, cross-links and lost clusters.
+function packagesOn(bytes, source, installed){
+ const state=inspectHdd(bytes),before=inspectHdd(source);
+ for(const [path,entry] of before.entries){
+  if(path.startsWith('WORK/')||path==='WORK')continue;
+  assert.deepEqual(state.entries.get(path)?.raw,entry.raw,path);
+  assert.deepEqual(state.files.get(path),before.files.get(path),path);
+ }
+ for(const path of state.entries.keys()){
+  if(path.startsWith('WORK/'))continue;
+  assert.ok(before.entries.has(path)||installed.some(name=>path==='APPS/'+name+'.EXE'),path);
+ }
+ for(const name of installed){
+  assert.deepEqual(state.files.get('APPS/'+name+'.EXE'),before.files.get('APPS/'+name+'.KGP'),name);
+ }
+ return state;
+}
+async function packages(){
+ const manage=async()=>{await click(42,16);await click(275,75);await click(215,47);};
+ const choose=async(row,remove=false)=>{
+  await click(98,110+34*row);
+  await click(100,remove?212:178);
+ };
+ async function start(query,program){
+  await key('CTRL+K');await type(query);await key('ENTER');
+  await until(s=>s.resources.usage[0].program===program&&s.canvases[0]?.buttons?.length>0,'registered '+program);
+ }
+ const old=await boot();
+ await manage();
+ await page.screenshot({path:join(output,'hdd-packages.png')});
+ await click(98,110);await key('ENTER'); // default selection is Cancel
+ packagesOn(await disk('hdd'),hdd,[]);
+ await choose(0);
+ packagesOn(await disk('hdd'),hdd,['KGTIMER']);
+ await key('ESC');
+ await start('kgtimer','KGTIMER.EXE');
+ await key('S');await until(s=>s.canvases[0]?.texts.includes('Counting down'),'timer running');
+ await manage();await choose(0,true); // running owner blocks removal
+ packagesOn(await disk('hdd'),hdd,['KGTIMER']);
+ await key('ESC');await end(0);await exit(old);
+ const installed=await disk('hdd');await ctx.close();
+ const state=packagesOn(installed,hdd,['KGTIMER']);
+ // Model a different release by changing only the DOS stub message and
+ // recomputing its package check. The PM32 payload stays executable.
+ const name='APPS/KGTIMER.KGP',upgrade=Buffer.from(installed);
+ const offset=c=>state.data+(c-2)*state.clusterBytes;
+ const startAt=offset(state.chains.get(name)[0]);
+ const pkg=Buffer.from(state.files.get(name));
+ pkg[112]^=32;
+ pkg.write(fnv(pkg.subarray(96)).toString(16).padStart(8,'0').toUpperCase(),48,'ascii');
+ pkg.copy(upgrade,startAt,0,96+32);
+ // A power loss after EXE -> BAK must not implicitly publish or erase it.
+ const interrupted=Buffer.from(installed);
+ const oldExe='APPS/KGTIMER.EXE',backup='APPS/KGTIMER.BAK';
+ const directory=offset(state.chains.get('APPS')[0]);
+ const entry=interrupted.indexOf(state.entries.get(oldExe).raw,directory);
+ assert(entry>=directory&&entry+32<=directory+state.clusterBytes);
+ interrupted.write('BAK',entry+8,'ascii');
+ const recovery=await boot(interrupted);
+ await manage();
+ const untouched=inspectHdd(await disk('hdd'));
+ assert.ok(!untouched.files.has(oldExe));
+ assert.deepEqual(untouched.files.get(backup),state.files.get(oldExe));
+ await choose(0);await key('ESC');
+ const restored=inspectHdd(await disk('hdd'));
+ assert.deepEqual(restored.files.get(oldExe),state.files.get(oldExe));
+ assert.ok(!restored.files.has(backup));
+ await exit(recovery);await ctx.close();
+ const again=await boot(upgrade);
+ await start('kgtimer','KGTIMER.EXE');await end(0);
+ await manage();await choose(0);
+ const updated=inspectHdd(await disk('hdd'));
+ assert.deepEqual(updated.files.get('APPS/KGTIMER.EXE'),pkg);
+ await choose(1);await choose(0,true);await key('ESC');
+ await start('kgnotes','KGNOTES.EXE');
+ await type('KEEP');await until(s=>s.canvases[0]?.texts.includes('KEEP'),'Quick Notes input');
+ await key('CTRL+S');await until(s=>s.canvases[0]?.texts.includes('Saved in Work'),'Quick Notes saved');
+ await key('ESC');await until(s=>!s.cpu.views[0].state,'clean notes close');
+ await manage();await choose(1,true);await key('ESC');
+ await key('CTRL+K');await type('kgnotes');await key('ENTER');await key('ESC');
+ assert.equal((await inspect()).cpu.views[0].state,0);
+ await exit(again);
+ const final=await disk('hdd');
+ const reference=Buffer.from(hdd);
+ const originalOffset=hdFat.data+(hdFat.chains.get(name)[0]-2)*hdFat.clusterBytes;
+ pkg.copy(reference,originalOffset,0,128);
+ assert.equal(assertHddProtected(reference,final).files.get('WORK/KGNOTES.TXT').toString(),'KEEP');
+ assert.equal(sha(await disk('fd1')),sha(original));await ctx.close();
+ pass('Install, run, block in-use removal, recover BAK, reload, update and uninstall optional HDD apps while keeping Work');
+}
 async function registeredHandler(){
  const body=Buffer.from('Choose a text handler');
  const bytes=withHddFile(catalogFixture(4,'QuickEdit',20),'CHOICE.TXT',body);
@@ -177,6 +268,7 @@ async function standalone(){
  const old=await boot(null,legacy);await editor();location(await inspect(),0,0,false);await exit(old);assert.equal(sha(await disk('fd1')),sha(legacy));await ctx.close();pass('explicit standalone FD compatibility still launches Editor without HDD');
 }
 try{
+ if(only==='all'||only==='packages')await packages();
  if(only==='all'||only==='shipped'||only==='registry')await registeredApp();
  if(only==='all'||only==='handler')await registeredHandler();
  if(only==='all'||only==='shipped')await shipped();
