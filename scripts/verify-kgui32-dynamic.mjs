@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertHddProtected } from './kgui32-hdd-fat.mjs';
 import { inspectGUI } from './kgui32-inspect.mjs';
@@ -7,6 +7,10 @@ import { inspectTerminal } from './kgui32-terminal-inspect.mjs';
 import { toolsHarness } from './kgui32-tools-harness.mjs';
 
 const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/dynamic', video = 'pegc'] = process.argv.slice(2);
+// An explicit duration selects the 16 MiB endurance scenario. CI runs
+// all three scenarios with the same invariants and three pressure cycles.
+const minutes = Number(process.argv[5] ?? 0);
+assert.ok(Number.isInteger(minutes) && minutes >= 0 && minutes <= 240, 'Expected 0..240 endurance minutes');
 const h = await toolsHarness(base, output, video, {touch:true,viewport:{width:390,height:844}});
 async function tap(gui,x,y,radius=10) {
   const canvas = h.page().locator('#canvas');
@@ -65,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 348);
+    const state = desktop(0x800000 + firstWritable * 4096, 368);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -93,7 +97,9 @@ async function inspect() {
     }
     if (get(state, 328) !== 0x314d474b) return null;
     const ram = { free: get(state, 332), largest: get(state, 336), dos: get(state, 340), estimate: get(state, 344) };
-    return { gui, count, directory, windows, slots, ram, result: state.getInt32(272, true) };
+    if (get(state, 348) !== 0x3142474b) return null;
+    const background = { full: get(state, 352), reused: get(state, 356), inactive: get(state, 360), suppressed: get(state, 364) };
+    return { gui, count, directory, windows, slots, ram, background, result: state.getInt32(272, true) };
   }, gui);
 }
 
@@ -263,6 +269,9 @@ async function verify(memory) {
     assert(s.physical >= 0x100000 && s.physical + s.kib * 1024 <= memory*0x100000);
   }
   await until(s => eight.slots.every((old, i) => s.slots[i].generation === old.generation && s.slots[i].runs > old.runs), 'All eight continue to run');
+  assert.ok(eight.background.full > 0);
+  await until(s => s.background.reused > eight.background.reused && s.background.inactive > eight.background.inactive,
+    'Reuse unchanged snapshots for background windows');
   await h.shot(`eight-gui-apps-${memory}.png`);
   h.pass('Eight distinct graphical applications progress concurrently at '+memory+' MiB with private XMS and generation-owned windows');
 
@@ -349,7 +358,11 @@ async function verify(memory) {
       assert.equal(pressure.slots[i].client.token, slot.client.token);
     }
     let current = pressure;
-    for (let cycle = 0; cycle < 3; cycle++) {
+    const log = join(output, 'endurance.jsonl');
+    await writeFile(log, '');
+    const start = performance.now(), deadline = start + minutes * 60_000;
+    for (let cycle = 0; cycle < 3 || performance.now() < deadline; cycle++) {
+      if (cycle >= 3) await h.page().waitForTimeout(Math.min(60_000, Math.max(0, deadline - performance.now())));
       await until(s => s.gui.app.active === tail + 2, 'Files still focused after launch or refusal');
       await h.chord('GRPH', 'F4');
       await until(s => !s.slots[tail] || (!s.slots[tail].handle && !s.slots[tail].state && !s.slots[tail].window.open),
@@ -374,9 +387,20 @@ async function verify(memory) {
       assert.equal(next.directory.entries, pressure.directory.entries);
       assert.equal(next.slots[tail].program, 'KGFILES.EXE');
       assert.notEqual(next.slots[tail].client.token, current.slots[tail].client.token);
-      await until(s => trimmed.slots.every((peer, i) => registered(s.slots[i]) &&
+      const live = await until(s => trimmed.slots.every((peer, i) => registered(s.slots[i]) &&
         s.slots[i].generation === peer.generation && s.slots[i].runs > peer.runs), 'Surviving windows keep running');
-      current = next;
+      for (const [i, original] of pressure.slots.slice(0, tail).entries()) {
+        assert.equal(live.slots[i].generation, original.generation);
+        assert.equal(live.slots[i].client.token, original.client.token);
+        assert.equal(live.slots[i].window.id, original.window.id);
+      }
+      assert.equal(live.gui.app.error, 0);
+      const sample = { cycle: cycle + 1, elapsedMs: Math.round(performance.now() - start),
+        released: trimmed.ram, generation: next.slots[tail].generation,
+        heartbeat: live.gui.app.heartbeat, events: live.gui.app.events, background: live.background,
+        runs: live.slots.map(slot => slot.runs) };
+      await appendFile(log, JSON.stringify(sample) + '\n');
+      current = live;
     }
     h.pass('XMS refusal rolls back, peers survive and repeated launch, trim and recovery preserve memory');
   }
@@ -392,9 +416,9 @@ async function verify(memory) {
   await h.closeContext();
 }
 try {
-  await verifyDos();
+  if (!minutes) await verifyDos();
   await verify(16);
-  await verify(32);
+  if (!minutes) await verify(32);
   await h.finish();
 } catch (error) {
   await writeFile(join(output, 'dynamic-failure.json'), JSON.stringify(last, null, 2) + '\n');

@@ -79,6 +79,25 @@ try{
  snapshots.push({label:'pause/resume/minimize',...s});pass('pause preserves generation and counter; resume/minimize/restore leave the other task running');
  // Replace the V86 child with the actual read-only PM32 file viewer.
  await click(480,height-16);await key('CTRL+E');await until(s=>s.peers?.views[1].state===0,'end second root');
+ // Compare the same CPU-bound PM32 program in both directions. Measure
+ // guest dispatches, independently of browser frame rate or runner speed.
+ await key('CTRL+L');await type('COUNT32.EXE 2\r');
+ await until(s=>s.peers?.views[1].kind===1&&s.peers.views[1].screen.includes('COUNT32 2')&&
+  s.resources?.usage[1].program==='COUNT32.EXE','second PM32 counter');
+ const samples=[];
+ for(const focus of [1,0]){
+  if(!focus)await click(330,height-16);
+  const before=await until(s=>s.gui?.app?.active===focus+2&&s.peers?.views.every(v=>v.kind===1&&v.state===1)&&s.resources?.usage.every(u=>u.program==='COUNT32.EXE'),'focused counter '+focus);
+  const deltas=s=>before.resources.usage.map((u,i)=>(s.resources.usage[i].runs-u.runs)>>>0);
+  const after=await until(s=>s.gui?.app&&s.peers&&s.resources&&deltas(s).reduce((a,b)=>a+b,0)>=120,'120 dispatches with focus '+focus);
+  const runs=deltas(after);
+  samples.push({focus,runs});
+  await writeFile(join(output,'focus-slices.json'),JSON.stringify(samples,null,2)+'\n');
+  assert.equal(after.gui.app.active,focus+2);
+  assert.ok(after.peers.views.every((v,i)=>v.generation===before.peers.views[i].generation&&v.counter!==before.peers.views[i].counter));
+  assert.ok(runs[focus]>runs[1-focus]&&runs[1-focus]>0,'both progress with a foreground preference '+JSON.stringify(samples));
+ }
+ await click(480,height-16);await key('CTRL+E');await until(s=>s.peers?.views[1].state===0,'end second counter');
  await key('CTRL+L');await type('VIEW32.EXE VIEWDATA.TXT\r');
  s=await until(s=>s.peers?.views[1].kind===1&&s.peers.views[1].screen.includes('LINE 000'),'PM32 file viewer');
  assert.equal(s.peers.diagnostics[1].pm32.openFiles,1);assert.ok(s.peers.diagnostics[1].pm32.readBytes>2000);
