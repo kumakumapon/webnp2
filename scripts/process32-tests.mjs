@@ -76,7 +76,7 @@ export async function shellInput(p,text){
 }
 async function command(p,line,expected=0){const before=raw(await p.untilProcess(s=>raw(s)[1]===1,'shell prompt'))[8];await shellInput(p,line+'\r');const s=await p.untilProcess(s=>raw(s)[8]>before&&raw(s)[1]===1,'foreground completes '+line,600000);assert.equal(raw(s)[7]|0,expected);assert.equal(active(s).length,1);reclaimed(s);return s;}
 async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.untilProcess(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
-export async function shellTests(p){
+export async function shellTests(p,video){
  const {h,untilProcess:until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
  let vector=await h.bootHdd(fixture,true,32);await shell(p);let s=await command(p,'KTOOL32.EXE echo mixed | KTOOL32.EXE upper >OUT.TXT');assert.equal(raw(s)[4],7);await command(p,'KTOOL32.EXE cat <IN.BIN >COPY.BIN');let exported=await h.disk('hdd'),disk=assertHddProtected(fixture,exported);assert.deepEqual(disk.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(disk.files.get('WORK/COPY.BIN'),input);
  await command(p,'KTOOL32.EXE echo one two | KTOOL32.EXE upper | KTOOL32.EXE wc >COUNT.TXT');
@@ -88,14 +88,26 @@ export async function shellTests(p){
  await shellInput(p,'bg KTOOL32.EXE wait\r');
  s=await until(s=>raw(s)[12]&&active(s).some(t=>t.token===raw(s)[12]&&t.state===2),'owned shell background job');
  const job=raw(s)[12];
+ await shellInput(p,'bg KTOOL32.EXE wait\r');
+ const liveJobs=s=>active(s).filter(t=>t.parent&&t.state===2);
+ s=await until(s=>liveJobs(s).length===2,'two simultaneous background jobs');
+ const second=liveJobs(s).find(t=>t.token!==job);
+ assert.equal(second.parent,liveJobs(s).find(t=>t.token===job).parent);
  await shellInput(p,'jobs\r');
- await until(s=>s.expanded.slots[0].screen.includes('Job '+job+' running'),'jobs shows the child token');
+ await until(s=>[job,second.token].every(t=>s.expanded.slots[0].screen.includes('Job '+t+' running')),'jobs lists both tokens');
+ await shellInput(p,'cancel\r');
+ await until(s=>s.expanded.slots[0].screen.includes('Specify a job token')&&liveJobs(s).length===2,'ambiguous cancel preserves both jobs');
+ await shellInput(p,'cancel '+second.token+'\r');
+ await until(s=>raw(s)[13]===130&&raw(s)[14]===2&&liveJobs(s).length===1&&liveJobs(s)[0].token===job,
+  'targeted cancellation leaves its sibling running');
+ await shellInput(p,'wait '+second.token+'\r');
+ await until(s=>(raw(s)[7]|0)===-130&&raw(s)[12]===job,'wait returns the retained exit code');
  await shellInput(p,'cancel\r');
  await until(s=>active(s).some(t=>t.token===job&&t.state===3)||(!raw(s)[12]&&raw(s)[13]===130),'background job cancel arrives at broker');
  await shellInput(p,'jobs\r');
  s=await until(s=>!raw(s)[12]&&raw(s)[13]===130&&active(s).length===1,'background cancellation reaps child');
  reclaimed(s);
- p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostic output and one owned background job');
+ p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostics, multi-job listing, targeted wait/cancel and single-job cancel');
  for(const [line,error] of [['KTOOL32.EXE exit 7 | KTOOL32.EXE cat | KTOOL32.EXE wc >OUT.TXT',-7],['ARGS32.EXE >OUT.TXT',-38],['KTOOL32.EXE echo changed >LOCK.TXT',-13]]){const before=await h.disk('hdd');await command(p,line,error);const after=assertHddProtected(before,await h.disk('hdd'));assert.deepEqual(after.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(after.files.get('WORK/LOCK.TXT'),original);assert(![...after.files.keys()].some(n=>/\.(TMP|BAK)$/.test(n)));}
  const staleCommand=raw(await until(s=>raw(s)[1]===1,'shell prompt before stale redirection'))[8];
  const submitted=await shellInput(p,'KTOOL32.EXE cat >STALE.TXT\r');
@@ -107,6 +119,46 @@ export async function shellTests(p){
  const completed=raw(s)[8];await shellInput(p,'KTOOL32.EXE cat\r');await until(s=>raw(s)[1]===2,'interactive inherited stdin');await shellInput(p,'abc\r');await h.key('CTRL+D');s=await until(s=>raw(s)[8]>completed&&raw(s)[1]===1,'Ctrl+D closes inherited stdin');assert.equal(raw(s)[7],0);assert.equal(raw(s)[4],5);
  const before=raw(s)[8];await shellInput(p,'KTOOL32.EXE wait\r');await until(s=>raw(s)[1]===2&&active(s).some(t=>t.parent&&t.state===2),'foreground child running');await h.key('CTRL+C');s=await until(s=>raw(s)[8]>before&&raw(s)[1]===1&&active(s).length===1,'Ctrl+C returns shell prompt and reaps child');assert.equal(raw(s)[7]|0,-130);reclaimed(s);
  const generation=s.expanded.slots[0].generation;await shellInput(p,'KTOOL32.EXE wait\r');await until(s=>active(s).some(t=>t.parent&&t.state===2),'child before shell End');await p.end(0);s=await until(s=>!active(s).length&&s.expanded.slots.every(x=>!x.state),'shell End cascades cancellation');assert.equal(s.expanded.slots[0].generation,generation);exported=await h.disk('hdd');await p.cleanup(vector);p.pass('Interactive stdin and EOF flow through inherited capabilities; Ctrl+C reaps the foreground and returns the prompt; End reclaims the entire shell tree');
- vector=await h.bootHdd(exported,true,32);await shell(p);await command(p,'KTOOL32.EXE cat <COPY.BIN >COLD.BIN');disk=assertHddProtected(exported,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/COLD.BIN'),input);await p.cleanup(vector);p.pass('Exported HDD cold boot reloads exact redirected binary bytes');
+ // Exercise both two- and four-slot starting profiles. A missing heap
+ // budget used to exhaust XMS before the fifth blocked child could start.
+ const memoryMiB=video==='pegc'?16:32;
+ vector=await h.bootHdd(exported,true,memoryMiB);await shell(p);await command(p,'KTOOL32.EXE cat <COPY.BIN >COLD.BIN');disk=assertHddProtected(exported,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/COLD.BIN'),input);
+ p.pass('Exported HDD cold boot reloads exact redirected binary bytes');
+ // Block all five children on inherited stdin before writing. A short echo
+ // could finish in an earlier slot and never exercise dynamic expansion.
+ const pipeline=raw(await until(s=>raw(s)[1]===1,'shell ready for five commands'))[8];
+ await shellInput(p,'KTOOL32.EXE cat|KTOOL32.EXE cat|KTOOL32.EXE upper|KTOOL32.EXE cat|KTOOL32.EXE wc >FIVE.TXT\r');
+ s=await until(s=>{
+  assert.equal(raw(s)[8],pipeline,'pipeline exited before input, status '+(raw(s)[7]|0));
+  return liveJobs(s).length===5&&proc(s).pipes.filter(pipe=>pipe.used).length===6;
+ },'five live pipeline children and six stream buffers');
+ const slots=liveJobs(s).map(t=>t.slot);
+ assert.equal(new Set(slots).size,5);
+ assert.ok(slots.some(i=>i>=5));
+ await shellInput(p,'one two\r');
+ await h.key('CTRL+D');
+ s=await until(s=>raw(s)[8]>pipeline&&raw(s)[1]===1,'five-stage EOF and shell prompt');
+ assert.equal(raw(s)[7],0);
+ assert.equal(raw(s)[6],5);
+ assert.equal(active(s).length,1);
+ reclaimed(s);
+ disk=assertHddProtected(exported,await h.disk('hdd'));
+ assert.deepEqual(disk.files.get('WORK/FIVE.TXT'),Buffer.from('1 lines 2 words 9 bytes\r\n'));
+ p.pass('Five live protected children use expanded slots, redirect exact bytes and release all six pipes',{memoryMiB,slots});
+ for(let count=1;count<=4;count++){
+  await shellInput(p,'bg KTOOL32.EXE wait\r');
+  await until(s=>liveJobs(s).length===count,'hold child before shell exit '+count);
+ }
+ const jobs=liveJobs(await until(s=>liveJobs(s).length===4,'four running jobs')).map(t=>t.token);
+ await shellInput(p,'bg KTOOL32.EXE wait\r');
+ s=await until(s=>s.expanded.slots[0].screen.includes('All 4 background jobs active'),'fifth job rejected without displacing a child');
+ assert.deepEqual(liveJobs(s).map(t=>t.token),jobs);
+ // An exiting shell can release its page table before the final key sample.
+ await shellInput(p,'exit');
+ await h.key('ENTER');
+ s=await until(s=>!active(s).length&&s.expanded.slots.every(t=>!t.state),'exit reclaims four background children');
+ reclaimed(s);
+ await p.cleanup(vector);
+ p.pass('Full job table preserves every owner, then shell exit cancels and reaps all four children');
  const full=fullHdd(withHddFile(p.original,'OUT.TXT',original));vector=await h.bootHdd(full,true,32);await shell(p);await command(p,'KTOOL32.EXE echo changed >OUT.TXT',-28);disk=assertHddProtected(full,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/OUT.TXT'),original);assert.deepEqual(disk.files.get('WORK/OUT.TMP'),Buffer.alloc(0),'failed empty TMP remains available for explicit inspection');assert(!disk.files.has('WORK/OUT.BAK'));await p.cleanup(vector);p.pass('Full HDD redirection retains exact original bytes and inspectable TMP, with every writer closed');
 }
