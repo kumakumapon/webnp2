@@ -51,7 +51,16 @@ export async function inspectBitmaps(page){
     secondary,surfacesVersion:u(236),surfaceBudget:u(252),draws,consistent:!!v(32)&&v(0)===slots[id].generation&&gen===v(0)&&v(4)===tokens[id]&&handle===v(8)&&uploaded===width*height*2&&v(20)===uploaded&&!pending};
   });
   const canvasBytes=u(276)===0x3257474b&&u(300)===0x3143474b?u(304):0;
-  return {bitmaps,heapPages:d(r,788),canvasBytes};
+  // Read both front/back pointers for both planes, even before an owner
+  // has published a valid frame. A non-image allocation can share this heap.
+  function emptyBanks(ptr){
+   const banks=app(ptr,capacity*8);
+   if(!banks)return false;
+   for(let i=0;i<capacity*8;i+=4)if(banks.getUint32(i,true))return false;
+   return true;
+  }
+  const noImageBuffers=dynamic&&u(248)===8&&emptyBanks(u(200))&&emptyBanks(u(244));
+  return {bitmaps,heapPages:d(r,788),canvasBytes,noImageBuffers};
  },{runtime:s.gui.runtime,address:s.gui.address,capacity:expanded.capacity,slots:expanded.slots,tokens:expanded.bridge?.clients.map(c=>c.token)??[]});
- return {...s,expanded,bitmaps:bitmapState?.bitmaps??null,bitmapHeap:bitmapState&&{pages:bitmapState.heapPages,canvasBytes:bitmapState.canvasBytes}};
+ return {...s,expanded,bitmaps:bitmapState?.bitmaps??null,bitmapHeap:bitmapState&&{pages:bitmapState.heapPages,canvasBytes:bitmapState.canvasBytes,noImageBuffers:bitmapState.noImageBuffers}};
 }
