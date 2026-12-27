@@ -85,7 +85,7 @@ export async function practicalHarness(base,output,video,options={}){
  async function end(id){
   await focus(id);
   const s=await poll(()=>observeControl({clients:true}),s=>s.expanded.bridge?.ready,'End slot ready',120000);
-  const geometry={address:s.gui.address,cookie:s.gui.cookie,manager:s.expanded.address,capacity:s.expanded.capacity,id};
+  const geometry={address:s.gui.address,cookie:s.gui.cookie,manager:s.expanded.address,capacity:s.expanded.capacity,id,expectedGeneration:s.expanded.slots[id].generation};
   const hit=await h.page().waitForFunction(sampleGuiSurface,geometry,{timeout:120000});
   let bounds;
   try { bounds=(await hit.jsonValue()).window; }

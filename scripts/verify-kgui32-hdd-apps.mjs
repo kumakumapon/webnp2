@@ -87,7 +87,7 @@ function catalogFixture(slot,label,total=12){
  bytes.writeUInt32LE(8+68*total,entry+28);
  return bytes;
 }
-// Only the two user-installed EXEs may be added under APPS. The full
+// Only the requested user-installed EXEs may be added under APPS. The full
 // consistency scan also checks file lengths, cross-links and lost clusters.
 function packagesOn(bytes, source, installed){
  const state=inspectHdd(bytes),before=inspectHdd(source);
@@ -105,17 +105,60 @@ function packagesOn(bytes, source, installed){
  }
  return state;
 }
+const csvId='KXCSV001',csvSource='APPS/'+csvId+'.KGP',csvExe='APPS/'+csvId+'.EXE',csvOld='APPS/'+csvId+'.OLD';
+const sjisJapan=Buffer.from('93fa967b','hex'); // 日本
+const csvBody=Buffer.concat([Buffer.from('Name,Place,Count\r\nBeta,"East,West",2\r\nAki,'),sjisJapan,Buffer.from(',3\r\n')]);
+function csvUpgrade(bytes,state){
+ const at=state.data+(state.chains.get(csvSource)[0]-2)*state.clusterBytes;
+ const pkg=Buffer.from(state.files.get(csvSource));
+ assert.equal(pkg.toString('ascii',160,164),'KGP2');
+ assert.equal(pkg.readUInt32LE(164),1);
+ pkg.writeUInt32LE(2,164);
+ const check=fnv(Buffer.concat([pkg.subarray(0,48),pkg.subarray(56)]));
+ pkg.write(check.toString(16).padStart(8,'0').toUpperCase(),48,'ascii');
+ pkg.copy(bytes,at,0,168); // only the first cluster changes
+ return pkg;
+}
+async function csvInFiles(){
+ await launch(268,230);
+ await until(s=>s.apps[0]?.magic===0x3246474b&&s.apps[0].frames>0,'Files for CSV association');
+ await key('CTRL+W');
+ await until(s=>{
+  const values=s.cpu.diagnostics[0].pm32?.samples;
+  return values&&(values[9]&34)===32&&values[14]===fnv('DATA.CSV');
+ },'Work CSV selected');
+ await key('CTRL+O');
+ const cell=(s,id)=>s.canvases[1]?.buttons.find(b=>b.id===id)?.text;
+ const s=await until(s=>s.resources.usage[1].program===csvId+'.EXE'&&cell(s,103)==='Beta','Files opens external CSV handler');
+ assert.equal(s.cpu.diagnostics[1].frame.cs,59);
+ assert.equal(cell(s,104),'East,West');
+ assert.equal(cell(s,107),sjisJapan.toString('latin1'));
+ await key('ENTER');
+ await until(s=>cell(s,103)==='Aki'&&cell(s,106)==='Beta','CSV ascending sort');
+ await type('eta');
+ await until(s=>cell(s,103)==='Beta'&&!cell(s,106),'CSV filtered to one row');
+ await page.screenshot({path:join(output,'hdd-csv.png')});
+ await key('CTRL+C');
+ await until(s=>s.canvases[1]?.texts.includes('Cell copied'),'CSV copy selected cell');
+ await key('ESC');
+ await until(s=>cell(s,103)==='Aki'&&cell(s,106)==='Beta','clear CSV filter');
+ await key('ESC');await until(s=>!s.cpu.views[1].state,'CSV closed');
+ await end(0);
+}
 async function packages(){
  const manage=async()=>{await click(42,16);await click(275,75);await click(215,47);};
  const choose=async(row,remove=false)=>{
   await click(98,110+34*row);
   await click(100,remove?212:178);
  };
- async function start(query,program){
-  await key('CTRL+K');await type(query);await key('ENTER');
+ async function start(query,program,pin=false){
+  await key('CTRL+K');if(query)await type(query);
+  if(pin)await key('CTRL+P');
+  await key('ENTER');
   await until(s=>s.resources.usage[0].program===program&&s.canvases[0]?.buttons?.length>0,'registered '+program);
  }
- const old=await boot();
+ const fixture=withHddFile(hdd,'DATA.CSV',csvBody);
+ const old=await boot(fixture);
  await manage();
  await page.screenshot({path:join(output,'hdd-packages.png')});
  await click(98,110);await key('ENTER'); // default selection is Cancel
@@ -127,12 +170,21 @@ async function packages(){
  await key('S');await until(s=>s.canvases[0]?.texts.includes('Counting down'),'timer running');
  await manage();await choose(0,true); // running owner blocks removal
  packagesOn(await disk('hdd'),hdd,['KGTIMER']);
- await key('ESC');await end(0);await exit(old);
+ await key('ESC');await end(0);
+ await manage();await choose(2);await key('ESC');
+ await start('kxcsv',csvId+'.EXE',true);
+ await until(s=>s.canvases[0]?.texts.includes('Sample / open a CSV in Files'),'external app launched by ID search');
+ await key('ESC');await until(s=>!s.cpu.views[0].state,'sample closed');
+ await exit(old);
  const installed=await disk('hdd');await ctx.close();
- const state=packagesOn(installed,hdd,['KGTIMER']);
+ const state=packagesOn(installed,hdd,['KGTIMER',csvId]);
+ const pin=state.files.get('WORK/KGUIPINS.DAT');
+ assert.equal(pin.toString('ascii',0,4),'KGP2');
+ assert.equal(pin.readUInt32LE(20),20+Number.parseInt(csvId.slice(2),36),'pin uses package ID');
  // Model a different release by changing only the DOS stub message and
  // recomputing its package check. The PM32 payload stays executable.
  const name='APPS/KGTIMER.KGP',upgrade=Buffer.from(installed);
+ const csvV2=csvUpgrade(upgrade,state);
  const offset=c=>state.data+(c-2)*state.clusterBytes;
  const startAt=offset(state.chains.get(name)[0]);
  const pkg=Buffer.from(state.files.get(name));
@@ -157,11 +209,25 @@ async function packages(){
  assert.ok(!restored.files.has(backup));
  await exit(recovery);await ctx.close();
  const again=await boot(upgrade);
+ // The first unfiltered launcher result must still be the pinned client.
+ await start('',csvId+'.EXE');await key('ESC');
+ await until(s=>!s.cpu.views[0].state,'pinned external app launched after reboot');
  await start('kgtimer','KGTIMER.EXE');await end(0);
  await manage();await choose(0);
  const updated=inspectHdd(await disk('hdd'));
  assert.deepEqual(updated.files.get('APPS/KGTIMER.EXE'),pkg);
- await choose(1);await choose(0,true);await key('ESC');
+ await choose(1);await choose(0,true);
+ await choose(2);
+ const changed=inspectHdd(await disk('hdd'));
+ assert.deepEqual(changed.files.get(csvExe),csvV2);
+ assert.deepEqual(changed.files.get(csvOld),state.files.get(csvSource));
+ await click(98,178);await click(100,280); // restore previous release
+ const rolledBack=inspectHdd(await disk('hdd'));
+ assert.deepEqual(rolledBack.files.get(csvExe),state.files.get(csvSource));
+ assert.deepEqual(rolledBack.files.get(csvOld),csvV2);
+ await key('ESC');
+ await csvInFiles();
+ await manage();await choose(2,true);await key('ESC');
  await start('kgnotes','KGNOTES.EXE');
  await type('KEEP');await until(s=>s.canvases[0]?.texts.includes('KEEP'),'Quick Notes input');
  await key('CTRL+S');await until(s=>s.canvases[0]?.texts.includes('Saved in Work'),'Quick Notes saved');
@@ -174,7 +240,13 @@ async function packages(){
  const reference=Buffer.from(hdd);
  const originalOffset=hdFat.data+(hdFat.chains.get(name)[0]-2)*hdFat.clusterBytes;
  pkg.copy(reference,originalOffset,0,128);
- assert.equal(assertHddProtected(reference,final).files.get('WORK/KGNOTES.TXT').toString(),'KEEP');
+ const csvOffset=hdFat.data+(hdFat.chains.get(csvSource)[0]-2)*hdFat.clusterBytes;
+ csvV2.copy(reference,csvOffset,0,168);
+ const saved=assertHddProtected(reference,final);
+ assert.equal(saved.files.get('WORK/KGNOTES.TXT').toString(),'KEEP');
+ assert.deepEqual(saved.files.get('WORK/DATA.CSV'),csvBody);
+ assert.equal(saved.files.get('WORK/KGUIPINS.DAT').toString('ascii',0,4),'KGP1','removed pin cleared');
+ pass('External KGP2 install and stable pin, reboot, update, rollback, Shift-JIS CSV in Files, sort, filter, copy and remove');
  assert.equal(sha(await disk('fd1')),sha(original));await ctx.close();
  pass('Install, run, block in-use removal, recover BAK, reload, update and uninstall optional HDD apps while keeping Work');
 }
