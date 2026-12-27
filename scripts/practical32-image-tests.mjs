@@ -12,9 +12,13 @@ export async function imageTests(p,video,suite='images'){
  const thumbnail=Array.from({length:64*48},(_,i)=>large.pixels[Math.floor(Math.floor(i/64)*256/48)*384+Math.floor((i%64)*384/64)]);
  const stress=suite==='surfaces',owners=stress?4:1;
  const cachePages=owners*Math.ceil(large.pixels.length*2/4096);
- const surfacePages=s=>s.bitmapHeap?s.bitmapHeap.pages-s.bitmapHeap.canvasBytes/4096:undefined;
- const vector=await h.bootHdd(fixture,true,stress?32:16);let s=await until(s=>s.expanded.capacity===(stress?4:2),'image runtime profile');
- assert.equal(s.gui.cpu.heapPages,0,'the desktop allocates no bitmap pages before a surface arrives');
+ // KXCSV001.KGP is the one external catalog entry on the shipped HDD.
+ const catalogPages=1;
+ const surfacePages=s=>s.bitmapHeap?s.bitmapHeap.pages-catalogPages-s.bitmapHeap.canvasBytes/4096:undefined;
+ const vector=await h.bootHdd(fixture,true,stress?32:16);let s=await until(s=>s.bitmapHeap&&s.expanded.capacity===(stress?4:2),'image runtime profile');
+ assert.equal(s.bitmapHeap.pages,catalogPages,'only the KGP2 catalog page is allocated at startup');
+ assert.equal(s.bitmapHeap.canvasBytes,0);
+ assert.equal(s.bitmapHeap.noImageBuffers,true,'no primary or secondary image banks before a surface arrives');
  async function accepted(id,expected){const hash=pixelHash(expected);return until(s=>{assert.notEqual(s.expanded.slots[id].state,4,'image owner fault');return s.bitmaps[id]?.consistent&&s.bitmaps[id].hash===hash&&samples(s,id)[8]===hash&&samples(s,id)[2]>0;},'accepted actual image '+id,600000);}
  async function rendered(id,secondary=false){
   await p.focus(id);await h.point(10,(await p.inspect()).gui.height-48);const s=await until(s=>s.bitmaps[id]?.draws.some(d=>d.op===4||d.op===5),'retained bitmap drawing'),b=s.bitmaps[id],image=secondary?b.secondary:b;

@@ -1,9 +1,9 @@
 // Runs in Chromium. Resolve current GUI pages through the resident driver's CR3
 // and verify that their physical pages belong to the same GUI allocation.
 /** @param {{address: number, cookie: number, manager: number, capacity: number, id: number,
- * expectedWindow?: Partial<{x: number, y: number, w: number, h: number}>,
+ * expectedGeneration?: number, expectedWindow?: Partial<{x: number, y: number, w: number, h: number}>,
  * previous?: {generation: number, token: number, handle: number, revision: number, front: number, bytes: number}}} input */
-export function sampleGuiSurface({ address, cookie, manager, capacity, id, previous, expectedWindow }) {
+export function sampleGuiSurface({ address, cookie, manager, capacity, id, previous, expectedWindow, expectedGeneration }) {
   const np2 = window.np2debug?.np2;
   const heap = window.Module?.HEAPU8;
   if (!np2 || !heap) return null;
@@ -38,9 +38,19 @@ export function sampleGuiSurface({ address, cookie, manager, capacity, id, previ
     backing = found[0] - statsPage;
     window.kguiTerminalXmsBacking = backing;
   }
-  const stats = new DataView(heap.buffer, heap.byteOffset + backing + statsPage, 256);
+  const stats = new DataView(heap.buffer, heap.byteOffset + backing + statsPage, 272);
   const u = offset => stats.getUint32(offset, true);
-  if (u(192) !== 0x3153474b || u(132) !== capacity || id < 0 || id >= capacity) return null;
+  if (u(192) !== 0x3153474b || id < 0 || id >= capacity || id >= 4) return null;
+  // K32MUX02 exposes the original two or four owners. The desktop can
+  // retain more windows after a pipeline exits. Its first four rectangles
+  // stay in place. Cross-check the live window table and target owner.
+  if (u(132) !== capacity && (expectedGeneration === undefined || previous ||
+      u(132) <= capacity || u(132) > 256 || u(256) !== 0x3157474b || u(268) !== u(132) + 2)) return null;
+  if (expectedGeneration !== undefined) {
+    const header = read(manager, 264);
+    if (header.slice(0, 8) !== 'K32MUX02' || word(header, 258) !== capacity ||
+        dword(header, 168 + id * 4) !== expectedGeneration) return null;
+  }
   const offset = id < 2 ? 84 + id * 24 : 144 + (id - 2) * 24;
   const windowRect = {x:u(offset), y:u(offset + 4), w:u(offset + 8), h:u(offset + 12)};
   if (expectedWindow && !Object.entries(expectedWindow).every(([key, value]) => windowRect[key] === value)) return null;

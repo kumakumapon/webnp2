@@ -3,8 +3,45 @@ import {inspectHdd,withHddFile,assertHddProtected,fullHdd} from './kgui32-hdd-fa
 import {fnv,sha} from './practical32-harness.mjs';
 import {inspectHeadless,inspectProcess} from './process32-inspect.mjs';
 const proc=s=>s.process,active=s=>proc(s)?.tasks.filter(t=>t.token)??[],raw=(s,id=0)=>s.appRaw?.[id]??s.expanded.slots[id].pm?.samples??[];
-function reclaimed(s){assert.equal(proc(s).stackOk,1);assert(active(s).every(t=>!t.fds.some(f=>f.token)&&!t.messages));assert(proc(s).pipes.every(p=>!p.used&&!p.count));}
+function reclaimed(s){
+ assert.equal(proc(s).stackOk,1);
+ assert(active(s).every(t=>!t.fds.some(f=>f.token)&&!t.messages));
+ assert(proc(s).pipes.every(p=>!p.used&&!p.count));
+ if(!active(s).length)assert(proc(s).pages.every(p=>!p.handle&&!p.used),'all process XMS pages returned');
+}
 async function prime(p){await p.launch('editor');await p.end(0);}
+// Hold more owners and messages than K32PROC2 could track at once.
+// End the parent through its own console so orphan reclamation is exercised.
+async function processPressure(p){
+ await p.run(0,'PROCTEST.EXE grow');
+ const s=await p.untilProcess(s=>{
+  const a=raw(s);
+  assert(!a[15],'process pressure failure line '+a[15]);
+  const done=active(s).find(t=>t.state===3);
+  assert(!done,'unexpected child exit '+JSON.stringify(done));
+  return a[1]===50&&active(s).filter(t=>t.state===2).length===13;
+ },'twelve simultaneous children with independent process, IPC and stream backing');
+ const owner=active(s).find(t=>!t.parent);
+ assert(owner);
+ assert.equal(owner.slot,0);
+ assert.equal(owner.fds.length,16);
+ const children=active(s).filter(t=>t.parent===owner.token);
+ assert.equal(new Set(children.map(c=>c.slot)).size,12);
+ assert(children.every(t=>t.messages===2));
+ assert.equal(proc(s).pipes.filter(pipe=>pipe.used&&pipe.count===4).length,8);
+ const pages=proc(s).pages.filter(page=>page.handle);
+ assert.equal(new Set(pages.map(page=>page.handle)).size,5);
+ assert.equal(new Set(active(s).map(t=>t.physical)).size,13);
+ await p.h.type('q');
+ const clean=await p.untilProcess(s=>!active(s).length&&s.expanded.slots.every(x=>!x.state),'owner exit reclaims all children and XMS pages');
+ assert.equal(clean.expanded.slots[0].pm.exitCode,0);
+ reclaimed(clean);
+ // Reuse slot zero and exercise the real Tasks menu after the desktop
+ // has grown beyond the fixed manager view.
+ await prime(p);
+ reclaimed(await p.untilProcess(s=>!active(s).length,'reused owner cleared after expansion'));
+ p.pass('12 live children, 24 queued messages and eight nonempty pipes release all five XMS pages',{slots:children.map(t=>t.slot),pages});
+}
 export async function processTests(p,video,suite){
  const {h,until,samples}=p,capacity=suite==='process4'?4:2,vector=await h.bootHdd(undefined,true,capacity===4?32:16);await prime(p);await p.run(0,'PROCTEST.EXE '+capacity);
  let peerProof=null;
@@ -36,9 +73,10 @@ export async function processTests(p,video,suite){
   if(mode==='h')await p.end(0);else{s=await until(s=>s.expanded.slots[0].state===4,'real parent guard fault');assert.equal(s.expanded.slots[0].pm.reason,14);await p.end(0);}
   s=await until(s=>proc(s)&&active(s).length===0&&s.expanded.slots.every(x=>x.state===0),'orphan tree and backing reclaimed');reclaimed(s);assert(s.expanded.slots.every(x=>!x.pm||!x.pm.handle));
  }
+ if(capacity===4)await processPressure(p);
  assert.equal(sha(await h.disk('hdd')),sha(p.original));p.pass('Parent End and actual parent #PF cancel descendants; repeated generations reclaim every endpoint, queued message, pipe and XMS handle');await p.cleanup(vector,true);
  // Observe a real DOS client after the GUI's cleanup. No GUI pump is active.
- await h.type('KPRUN\r');let headless;for(let deadline=Date.now()+180000;Date.now()<deadline;){headless=await inspectHeadless(h.page());if(headless?.phase===3)break;await h.page().waitForTimeout(100);}assert.equal(headless?.phase,3);assert.equal(headless.error,0);assert.equal(headless.exitCode,0);assert(headless.steps>0);assert.equal(headless.largestBefore,headless.largestAfter);const broker=await inspectProcess(h.page());assert.equal(broker.stackOk,1);assert(broker.tasks.every(t=>!t.token));assert(broker.pipes.every(x=>!x.used));p.pass('The same protected shell and inherited streams run through a real DOS scheduler without the GUI, restoring the DOS allocation maximum',headless);await h.closeContext();
+ await h.type('KPRUN\r');let headless;for(let deadline=Date.now()+180000;Date.now()<deadline;){headless=await inspectHeadless(h.page());if(headless?.phase===3)break;await h.page().waitForTimeout(100);}assert.equal(headless?.phase,3);assert.equal(headless.error,0);assert.equal(headless.exitCode,0);assert(headless.steps>0);assert.equal(headless.largestBefore,headless.largestAfter);const broker=await inspectProcess(h.page());assert.equal(broker.stackOk,1);assert(broker.pages.every(p=>!p.handle&&!p.used));assert(broker.tasks.every(t=>!t.token));assert(broker.pipes.every(x=>!x.used));p.pass('The same protected shell and inherited streams run through a real DOS scheduler without the GUI, restoring the DOS allocation maximum',headless);await h.closeContext();
  if(capacity===2){
   const pair=await h.bootHdd();
   await p.launch('editor',0);await p.launch('editor',1);await p.end(0);await p.end(1);
@@ -93,6 +131,17 @@ export async function shellTests(p,video){
  s=await until(s=>liveJobs(s).length===2,'two simultaneous background jobs');
  const second=liveJobs(s).find(t=>t.token!==job);
  assert.equal(second.parent,liveJobs(s).find(t=>t.token===job).parent);
+ // The process tree uses real owner generations, not list indices.
+ const first=liveJobs(s).find(t=>t.token===job);
+ const priority=s=>s.expanded.slots[first.slot].usage.priority;
+ const initial=priority(s),sibling=s.expanded.slots[second.slot].usage.priority;
+ await h.click(205,13);await h.click(375,76);
+ await h.click(522,144);
+ s=await until(s=>priority(s)===(initial+1)%3,'tree changes the first child priority');
+ assert.equal(s.expanded.slots[second.slot].usage.priority,sibling);
+ assert.deepEqual(liveJobs(s).map(t=>t.token),[job,second.token]);
+ await h.key('ESC');
+ p.pass('Task tree priority change targets one live generation only');
  await shellInput(p,'jobs\r');
  await until(s=>[job,second.token].every(t=>s.expanded.slots[0].screen.includes('Job '+t+' running')),'jobs lists both tokens');
  await shellInput(p,'cancel\r');
@@ -108,6 +157,19 @@ export async function shellTests(p,video){
  s=await until(s=>!raw(s)[12]&&raw(s)[13]===130&&active(s).length===1,'background cancellation reaps child');
  reclaimed(s);
  p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostics, multi-job listing, targeted wait/cancel and single-job cancel');
+ // The interactive prompt must keep pumping I/O even with no more keys.
+ // Wait for the CPU-side result before looking at the exported Work volume.
+ const beforeBackground=raw(s)[15];
+ await shellInput(p,'bg KTOOL32.EXE cat <COUNT.TXT | KTOOL32.EXE upper >ASYNC.TXT\r');
+ s=await until(s=>raw(s)[15]>beforeBackground&&!raw(s)[12],'background pipeline reaches EOF while prompt is idle');
+ assert.equal(raw(s)[13],0);
+ assert.equal(raw(s)[14],0);
+ assert.equal(active(s).length,1);
+ reclaimed(s);
+ disk=assertHddProtected(fixture,await h.disk('hdd'));
+ assert.deepEqual(disk.files.get('WORK/ASYNC.TXT'),Buffer.from('1 LINES 2 WORDS 9 BYTES\r\n'));
+ assert.deepEqual(disk.files.get('WORK/COUNT.TXT'),Buffer.from('1 lines 2 words 9 bytes\r\n'));
+ p.pass('Background pipeline reads from Work, publishes exact output and reclaims all endpoints without polling jobs');
  for(const [line,error] of [['KTOOL32.EXE exit 7 | KTOOL32.EXE cat | KTOOL32.EXE wc >OUT.TXT',-7],['ARGS32.EXE >OUT.TXT',-38],['KTOOL32.EXE echo changed >LOCK.TXT',-13]]){const before=await h.disk('hdd');await command(p,line,error);const after=assertHddProtected(before,await h.disk('hdd'));assert.deepEqual(after.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(after.files.get('WORK/LOCK.TXT'),original);assert(![...after.files.keys()].some(n=>/\.(TMP|BAK)$/.test(n)));}
  const staleCommand=raw(await until(s=>raw(s)[1]===1,'shell prompt before stale redirection'))[8];
  const submitted=await shellInput(p,'KTOOL32.EXE cat >STALE.TXT\r');
@@ -150,8 +212,18 @@ export async function shellTests(p,video){
   await until(s=>liveJobs(s).length===count,'hold child before shell exit '+count);
  }
  const jobs=liveJobs(await until(s=>liveJobs(s).length===4,'four running jobs')).map(t=>t.token);
- await shellInput(p,'bg KTOOL32.EXE wait\r');
- s=await until(s=>s.expanded.slots[0].screen.includes('All 4 background jobs active'),'fifth job rejected without displacing a child');
+ await shellInput(p,'service start KTOOL32.EXE wait\r');
+ s=await until(s=>liveJobs(s).length===5,'fifth job grows the job table');
+ const service=liveJobs(s).find(t=>!jobs.includes(t.token));
+ assert.ok(service);
+ assert.deepEqual(liveJobs(s).filter(t=>t.token!==service.token).map(t=>t.token),jobs);
+ await shellInput(p,'service list\r');
+ await until(s=>s.expanded.slots[0].screen.includes('Service '+service.token+' running'),'service listed by its immutable token');
+ const stops=raw(s)[15];
+ await shellInput(p,'service stop '+service.token+'\r');
+ s=await until(s=>raw(s)[15]>stops&&active(s).length===5,'stop only the selected service');
+ assert.equal(raw(s)[13],130);
+ assert.equal(raw(s)[14],2);
  assert.deepEqual(liveJobs(s).map(t=>t.token),jobs);
  // An exiting shell can release its page table before the final key sample.
  await shellInput(p,'exit');
@@ -159,6 +231,6 @@ export async function shellTests(p,video){
  s=await until(s=>!active(s).length&&s.expanded.slots.every(t=>!t.state),'exit reclaims four background children');
  reclaimed(s);
  await p.cleanup(vector);
- p.pass('Full job table preserves every owner, then shell exit cancels and reaps all four children');
+ p.pass('Dynamic fifth job starts and stops as a service, then shell exit reaps all four original children');
  const full=fullHdd(withHddFile(p.original,'OUT.TXT',original));vector=await h.bootHdd(full,true,32);await shell(p);await command(p,'KTOOL32.EXE echo changed >OUT.TXT',-28);disk=assertHddProtected(full,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/OUT.TXT'),original);assert.deepEqual(disk.files.get('WORK/OUT.TMP'),Buffer.alloc(0),'failed empty TMP remains available for explicit inspection');assert(!disk.files.has('WORK/OUT.BAK'));await p.cleanup(vector);p.pass('Full HDD redirection retains exact original bytes and inspectable TMP, with every writer closed');
 }

@@ -82,9 +82,11 @@ FD_KDESK_GUIDE = (
     b'The full KDESK.TXT guide is on the HDD and the KDESK boot disk.\r\n'
 )
 
-PACKAGES = ('KGTIMER', 'KGNOTES')
+PACKAGES = ('KGTIMER', 'KGNOTES', 'KXCSV001')
 
 def application_package(source, stem):
+    if stem == 'KXCSV001':
+        return (source/'tools/kgui32/build/KXCSV001.KGP').read_bytes()
     # Tag a conventional K32EXE01 without modifying the executable payload.
     # The guest checks the ID and the FNV checksum before copying any bytes.
     body = bytearray((source/'tools/kgui32/build'/(stem+'.EXE')).read_bytes())
@@ -175,7 +177,7 @@ def standalone_hdd(source, destination, app_hdd, files, autoexec):
 def main():
     source = Path(sys.argv[1]).resolve()
     root = Path(__file__).resolve().parents[1]
-    subprocess.run(['make', '-C', str(source/'tools/kgui32'), 'all'], check=True)
+    subprocess.run(['make', '-C', str(source/'tools/kgui32'), 'all', 'csv'], check=True)
     subprocess.run(['make', '-C', str(source/'ports/pc98/hdd'), 'all'], check=True)
     base = json.loads((root/'public/k386/manifest.json').read_text())
     commit = subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()
@@ -189,6 +191,18 @@ def main():
     # K386's 70 KiB binary stress fixture is unrelated to the GUI. Keep its
     # original disk intact; reserve space here for recovery and FD Work.
     del files['DATA32.BIN']
+    # Use the SDK's compact ELF file layout on the GUI media. Keep the MZ
+    # stub, virtual addresses, ABI and every mapped byte unchanged.
+    packer = module('kgui_elf', source/'tools/k38632/package.py')
+    for name in ('COUNT32.EXE', 'ARGS32.EXE', 'VIEW32.EXE', 'FAULT32.EXE'):
+        original_exe = files[name]
+        offset, length = struct.unpack_from('<II', original_exe, 84)
+        if offset+length != len(original_exe):
+            raise ValueError(f'Invalid overlay length in {name}')
+        compact_elf = packer.compact_elf(original_exe[offset:])
+        header = bytearray(original_exe[:offset])
+        struct.pack_into('<I', header, 88, len(compact_elf))
+        files[name] = bytes(header)+compact_elf
     files['KHD98.SYS'] = (source/'ports/pc98/hdd/build/KHD98.SYS').read_bytes()
     files['HDDFLT.COM'] = (source/'ports/pc98/hdd/build/HDDFLT.COM').read_bytes()
     files['KXMS32.SYS'] = (source/'tools/kxms32/build/KXMS32.SYS').read_bytes()
@@ -282,7 +296,7 @@ def main():
         'ui_language':{'version':1,'languages':['en','ja'],'default':'en','switch':'F8','live_apps':True,'preserves_document_and_composition':True},
         'fd_omitted_diagnostics':list(FD_OMITTED_DIAGNOSTICS),
         'fd_omitted_aliases':list(FD_OMITTED_ALIASES),
-        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':12,'shared_records':True,'max_children':10,'broker_version':2,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':8,'message_pool':16,'pipes':6,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':4,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
+        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':32,'shared_records':True,'max_children':30,'broker_version':3,'dynamic_xms':True,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':16,'message_pool':64,'pipes':32,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':'dynamic','background_pipelines':True,'shell_services':True,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
         'dos_terminal_modes':{'version':2,'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
             'columns':[40,80],'rows':[20,25],'gaiji_glyphs':188,'private_vram_bytes':262144,'graphics_pages':2,'independent_access_display_pages':True,'backing_bytes':950272,'private_glyph_offset':675840,'extended_diagnostic':'KVEXT.COM','bios18_functions':[10,11,12,13,14,17,18,19,22,64,65,66],'keyboard_functions':[0,1,2,3,5],'dos_console_flush':True,'word_io_ports':[96,98,160,162,164,166],'denied_io_widths':[32],
             'graphics_max_width':640,'graphics_max_height':400,'graphics_colors':16,

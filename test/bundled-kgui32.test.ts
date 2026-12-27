@@ -143,7 +143,7 @@ describe('independent native PM32 GUI image',()=>{
   if(!manifest.enabled)return;
   expect(manifest.process_api).toMatchObject({version:1,feature:512,helper:'K32PROC.EXE',gui_independent:true,parent_owns_children:true,generation_checked:true,message_bytes:64,pipe_bytes:512,stream_chunk_bytes:256,retains_original_on_failure:true});
   expect(manifest.image_transport).toMatchObject({request_bytes:3144,status_header_bytes:72,control_reply_bytes:72,successful_upload_roundtrip_bytes:3216,metrics_record:'KGXFER01'});
-  expect(manifest.process_api).toMatchObject({broker_version:2,records:12,shared_records:true,max_children:10,message_slots:8,message_pool:16,pipes:6,shell_pipeline_commands:5,background_jobs:4,separate_console_stderr:true,independent_ipc:'receiver-admits-live-peer'});
+  expect(manifest.process_api).toMatchObject({broker_version:3,records:32,shared_records:true,max_children:30,dynamic_xms:true,message_slots:16,message_pool:64,pipes:32,shell_pipeline_commands:5,background_jobs:'dynamic',background_pipelines:true,shell_services:true,separate_console_stderr:true,independent_ipc:'receiver-admits-live-peer'});
   expect(manifest.fd_omitted_diagnostics).toEqual(['MEM32.EXE','XARRAY32.EXE','K32MIX.COM','KRESCHK.COM','K32MEM.EXE','K32CPU.COM',
    'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE',
    'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
@@ -202,7 +202,7 @@ describe('independent native PM32 GUI image',()=>{
    expect(fatList(fd,'/').some(e=>e.name===name)).toBe(false);
    expect(fatReadFile(hd,'APPS/'+name)).toEqual(fatReadFile(legacy,name));
   }
-  expect(d.hdd.packages).toEqual(['KGTIMER.KGP','KGNOTES.KGP']);
+  expect(d.hdd.packages).toEqual(['KGTIMER.KGP','KGNOTES.KGP','KXCSV001.KGP']);
   const boot=openDiskImage(readFileSync('public/kgui32/'+manifest.standalone_hdd.image),manifest.standalone_hdd.image);
   for(const name of d.hdd.packages){
    const pkg=Buffer.from(fatReadFile(hd,'APPS/'+name));
@@ -210,7 +210,15 @@ describe('independent native PM32 GUI image',()=>{
    expect(pkg.subarray(72,80).toString()).toBe('K32EXE01');
    expect(pkg.subarray(40,48).toString().trim()).toBe(name.slice(0,-4));
    expect(pkg[56]).toBe(0);
-   const checksum=pkg.subarray(96).reduce((h,c)=>Math.imul(h^c,16777619)>>>0,2166136261);
+   const external=name.startsWith('KX');
+   if(external){
+    expect(pkg.toString('ascii',160,164)).toBe('KGP2');
+    expect(pkg.readUInt32LE(164)).toBe(1);
+    expect(pkg.toString('ascii',192,195)).toBe('CSV');
+    expect(pkg.toString('ascii',172,182)).toBe('CSV Viewer');
+   }
+   const checked=external?Buffer.concat([pkg.subarray(0,48),pkg.subarray(56)]):pkg.subarray(96);
+   const checksum=checked.reduce((h,c)=>Math.imul(h^c,16777619)>>>0,2166136261);
    expect(pkg.subarray(48,56).toString()).toBe(checksum.toString(16).padStart(8,'0').toUpperCase());
    expect(Buffer.from(fatReadFile(boot,'APPS/'+name))).toEqual(pkg);
    expect(fatList(hd,'APPS').some(e=>e.name===name.replace('.KGP','.EXE'))).toBe(false);
