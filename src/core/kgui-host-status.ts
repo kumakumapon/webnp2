@@ -1,3 +1,4 @@
+import { encodeSjis } from '../api/sjis.ts';
 import { isAudioMuted } from './audio.ts';
 import { coreMouseMove, coreMousePending, coreReadMemory, coreWriteMemory } from './module.ts';
 
@@ -102,6 +103,42 @@ export class KguiHostStatus {
     }
   }
 
+  // Resolve again on each explicit exchange. Never cache arena addresses across resets.
+  exchange(text?: string): string {
+    if (!this.gesture()) throw new Error('KGUI32 が起動していません');
+    const owner = dataView(this.memory.read(this.address, size)).getUint32(16, true) * 16;
+    const block = this.memory.read(owner, Math.min(65536, end - owner));
+    const view = dataView(block);
+    const magic = new TextEncoder().encode('KGCLNT01');
+    let offset = -1;
+    for (let i = 0; i <= block.length - 96; i++) {
+      if (block[i] !== magic[0] || !magic.every((b, j) => block[i + j] === b)) continue;
+      if (view.getUint32(i + 8, true) !== 1 || view.getUint32(i + 12, true) !== 84 ||
+          view.getUint32(i + 16, true) * 16 !== owner || view.getUint16(i + 30, true) * 16 !== owner ||
+          view.getUint32(i + 32, true) !== 1 || view.getUint32(i + 84, true) !== 0x3154584b) continue;
+      if (offset >= 0) throw new Error('共有先が複数あります');
+      offset = i;
+    }
+    if (offset < 0) throw new Error('D13 対応の KGUI32 が必要です');
+    const arena = view.getUint32(offset + 20, true) * 16;
+    const pages = view.getUint32(offset + 88, true);
+    const length = view.getUint32(offset + 92, true);
+    const address = arena + pages * 4096;
+    if ((pages !== 2 && pages !== 4) || length > 1024 || arena < start || address + 4096 > end ||
+        (arena < owner + block.length && address + 4096 > owner)) throw new Error('共有領域が不正です');
+    const decode = (data: Uint8Array) => new TextDecoder('shift_jis', { fatal: true }).decode(data);
+    if (text === undefined) return decode(this.memory.read(address, length));
+    const normalized = text.replace(/\r\n?/g, '\n');
+    if (!normalized || normalized.length > 1024) throw new Error('1～1024 バイトの文字列を指定してください');
+    const { bytes, skipped } = encodeSjis(normalized);
+    const payload = Uint8Array.from(bytes, b => b === 13 ? 10 : b);
+    if (skipped.length || decode(payload) !== normalized) throw new Error('Shift-JIS で表現できない文字があります');
+    if (payload.length > 1024) throw new Error('Shift-JIS で 1024 バイトを超えています');
+    this.memory.write(address, payload);
+    this.memory.write(owner + offset + 92, Uint8Array.of(payload.length, payload.length >> 8, 0, 0));
+    return normalized;
+  }
+
   setAbsolute(enabled: boolean, now: number): void {
     this.absoluteUntil = enabled ? now + 250 : 0;
     if (!this.address) this.sync(isAudioMuted(), now);
@@ -130,6 +167,7 @@ export class KguiHostStatus {
 }
 
 const kguiStatus = new KguiHostStatus({ read: coreReadMemory, write: coreWriteMemory });
+export function exchangeKguiText(text?: string): string { return kguiStatus.exchange(text); }
 export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }
 export function syncKguiHostStatus(now: number): void {
   kguiStatus.sync(isAudioMuted(), now);

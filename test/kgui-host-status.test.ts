@@ -76,3 +76,29 @@ describe('KGUI32 host status mailbox', () => {
     expect(g.ram[next + 252]).toBe(1);
   });
 });
+
+describe('KGUI32 D13 explicit clipboard', () => {
+  it('revalidates the guest, publishes length last and rejects lossy text without writing', () => {
+    const {ram, writes, status, install} = guest();
+    const driver = install(0x30200, 42);
+    driver.setUint8(254, 128);
+    const at = 0x32000;
+    const record = new DataView(ram.buffer, at);
+    ram.set(new TextEncoder().encode('KGCLNT01'), at);
+    for (const [index, value] of [[8, 1], [12, 84], [16, 0x3000], [20, 0x5000],
+      [28, 0x30000010], [32, 1], [84, 0x3154584b], [88, 4]]) record.setUint32(index, value, true);
+    status.sync(false, 0);
+    writes.length = 0;
+    status.exchange('日本\r\nabc');
+    expect(writes).toEqual([0x54000, at + 92]);
+    expect(status.exchange()).toBe('日本\nabc');
+    expect(() => status.exchange('日'.repeat(513))).toThrow();
+    expect(() => status.exchange('😀')).toThrow();
+    expect(status.exchange()).toBe('日本\nabc');
+    record.setUint32(20, 0x3000, true);
+    expect(() => status.exchange('x')).toThrow();
+    driver.setUint32(20, 43, true);
+    expect(() => status.exchange()).toThrow();
+    expect(writes).toHaveLength(2);
+  });
+});

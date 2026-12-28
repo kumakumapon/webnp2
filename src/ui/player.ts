@@ -776,6 +776,7 @@ export function buildPlayerUI(
   const btnMouseResync = iconButton(ICONS.mouseTrack, t('toolbarMouseResync'));
   const btnReset = iconButton(ICONS.resetOriginal, t('toolbarReset'));
   const btnFullscreen = iconButton(ICONS.fullscreen, t('toolbarFullscreen'));
+  btnFullscreen.id = 'kg-fullscreen';
   const btnLang = iconButton(ICONS.language, t('toolbarLanguage'));
   // ROM登録は起動前でも次回起動設定として使うため、setToolbarEnabledの無効化対象にはしない。
   const btnRomManager = iconButton(ICONS.rom, t('toolbarRomManager'));

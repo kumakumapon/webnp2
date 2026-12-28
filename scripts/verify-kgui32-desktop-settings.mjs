@@ -127,8 +127,8 @@ async function sessionRoundTrip(original) {
   const {width,height} = files.gui;
   await h.chord('GRPH','LEFT');
   const tiled = await h.until(s => s.layers.primary[0].bounds.w === (width-24)/2,'Files tiled on D1');
-  await tap(280,height-16);
-  await h.until(s => s.layers.primary[0].hidden === 2,'D2 hides Files');
+  await tap(290,height-16);
+  await h.until(s => s.layers.primary[0].hidden === 2,'D4 hides Files');
   await launch('clock','KGCLOCK.EXE',1);
   await h.exit(vector);
   const saved = await h.disk('hdd');
@@ -144,11 +144,11 @@ async function sessionRoundTrip(original) {
     'Both graphical applications relaunched');
   const f = restored.resources.usage.findIndex(u => u.program === 'KGFILES.EXE');
   const c = 1-f;
-  await h.until(s => s.layers.primary[f].hidden === 2 && !s.layers.primary[c].hidden,'D2 restored with Clock');
+  await h.until(s => s.layers.primary[f].hidden === 2 && !s.layers.primary[c].hidden,'D4 restored with Clock');
   const restoreMs = Date.now()-started;
   const ready = await meter(restored.gui);
   await h.page().setViewportSize({width:844,height:390});
-  await tap(240,height-16);
+  await tap(230,height-16);
   const switched = await h.until(s => !s.layers.primary[f].hidden && s.layers.primary[c].hidden === 2,'D1 restores Files');
   assert.deepEqual(switched.layers.primary[f].bounds,tiled.layers.primary[0].bounds);
   await h.shot('restored-session.png');
