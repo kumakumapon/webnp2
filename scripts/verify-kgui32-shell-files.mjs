@@ -440,11 +440,11 @@ async function managers(disk) {
   await h.until(s => sameDraft(s) && s.gui.app.active === 3 &&
     s.layers.primary[0].hidden === 2 && !s.layers.primary[1].hidden, 'Editor moved to workspace 2');
   await h.page().setViewportSize({width:390,height:844});
-  await tap(240,height-16);
+  await tap(230,height-16);
   await h.until(s => sameDraft(s) && s.gui.app.active === 2 &&
     !s.layers.primary[0].hidden && s.layers.primary[1].hidden === 2, 'Files alone on workspace 1');
   await h.page().screenshot({path:join(output,'workspace-files.png')});
-  await tap(280,height-16);
+  await tap(250,height-16);
   await h.until(s => sameDraft(s) && s.gui.app.active === 3 &&
     s.layers.primary[0].hidden === 2 && !s.layers.primary[1].hidden, 'Dirty editor restored');
   await h.page().setViewportSize({width:844,height:390});

@@ -42,6 +42,7 @@ import {
   resolveAudioContext,
 } from './core/module.ts';
 import { getWorkletAudioContext, startWorkletAudio } from './core/audio.ts';
+import { createKguiTools } from './ui/kgui-tools.ts';
 import { kguiGesture, moveAbsoluteGuestMouse, resumeRelativeGuestMouse, syncKguiHostStatus } from './core/kgui-host-status.ts';
 import { describeError, getLang, t, type StringKey } from './ui/strings.ts';
 import { parseAspectModeParam } from './ui/aspect.ts';
@@ -184,6 +185,7 @@ if (!app) {
 
 let ui: PlayerUI;
 let np2: WebNP2;
+let updateKguiTools: ReturnType<typeof createKguiTools>;
 let debuggerController: DebuggerController;
 let virtualPad: VirtualPad | null = null;
 let bootStarted = false;
@@ -1447,6 +1449,7 @@ function startDiskLampPolling(): void {
   diskLampTimer = setInterval(() => {
     const now = performance.now();
     syncKguiHostStatus(now);
+    updateKguiTools(kguiGesture());
     const counters = coreDiskAccess();
     if (!counters) return;
     if (lastDiskAccess) {
@@ -2148,6 +2151,7 @@ function init(): void {
   }
   // 埋め込み公開factoryを本体でも利用し、エンジン生成経路を一本化する。
   np2 = createWebNP2(ui.canvas) as WebNP2;
+  updateKguiTools = createKguiTools(np2, ui.canvas);
   debuggerController = createDebugger(np2);
   np2.on('log', ({ level, message }) => {
     if (level === 'error') console.error('[WebNP2]', message);

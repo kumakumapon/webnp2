@@ -2,6 +2,7 @@ import {endGraphicalTask} from './kgui32-task-controls.mjs';
 // Real CPL3 Editor + DOS broker + PC-98 block driver; inspect exported FAT bytes.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -30,8 +31,8 @@ const type=async s=>{await page.evaluate(s=>window.np2debug.np2.typeText(s),s);a
 async function click(x,y){await page.evaluate(p=>window.np2debug.np2.mouseMoveTo(p.x,p.y),{x,y});await until(s=>s.gui.app.mx===x&&s.gui.app.my===y,'pointer');for(let d of [1,0]){const hb=(await inspect()).gui.app.heartbeat;await page.evaluate(d=>window.Module.ccall('webnp2_mouse_button',null,['number','number'],[0,d]),d);await until(s=>s.gui.app.heartbeat>=hb+3,'mouse transition '+d);}}
 const vector=()=>page.evaluate(()=>window.np2debug.np2.readMemoryBase64(0x24*4,4).base64);
 async function disk(slot){if(slot==='fd1')return Buffer.from((await page.evaluate(()=>window.np2debug.np2.exportDiskBase64('fd1'))).base64,'base64');const wait=page.waitForEvent('download');await page.evaluate(()=>window.np2debug.np2.exportDisk('hdd'));return readFile(await (await wait).path());}
-async function boot(bytes=hdd,fd=original){
- ctx=await browser.newContext({viewport:{width:1280,height:1000}});page=await ctx.newPage();errors=[];page.on('pageerror',e=>errors.push(e.message));
+async function boot(bytes=hdd,fd=original,mobile=false){
+ ctx=await browser.newContext({hasTouch:mobile,viewport:{width:1280,height:1000}});page=await ctx.newPage();errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(bytes)await page.route('**/kgui32/'+manifest.workspace_hdd.image,r=>r.fulfill({body:bytes,contentType:'application/octet-stream'}));
  if(!fd.equals(original))await page.route('**/kgui32/'+manifest.image,r=>r.fulfill({body:fd,contentType:'application/octet-stream'}));
  await page.goto(new URL(`?fd1=./kgui32/${manifest.image}${bytes?'&hdd=./kgui32/'+manifest.workspace_hdd.image:''}&run=1&mem=16&clk=${E2E_CLOCK}&worklet=0${video==='cirrus'?'&video=cirrus':''}`,base).href);
@@ -401,7 +402,44 @@ async function standalone(){
  const legacy=await readFile(new URL('../public/kgui32/'+legacyImage,import.meta.url));
  const old=await boot(null,legacy);await editor();location(await inspect(),0,0,false);await exit(old);assert.equal(sha(await disk('fd1')),sha(legacy));await ctx.close();pass('explicit standalone FD compatibility still launches Editor without HDD');
 }
+async function mobileTools(){
+ const old=await boot(hdd,original,true);
+ await page.setViewportSize({width:390,height:844});
+ const dock=page.locator('#kg-tools');
+ async function tap(name){
+  console.log('TAP',name);
+  await dock.getByRole('button',{name,exact:true}).tap({timeout:6000});
+  await page.waitForTimeout(400);
+ }
+ await tap('Kuma');await tap('Editor');
+ await until(s=>s.editors[0]?.frames>0,'touch Editor');
+ await dock.locator('summary').first().tap();
+ const shared=dock.locator('textarea');
+ await shared.fill('日本abc');await tap('ゲストへ');
+ assert.match(await dock.locator('output').innerText(),/共有しました/);
+ await shared.fill('');await tap('ゲストから');assert.equal(await shared.inputValue(),'日本abc');
+ await page.setViewportSize({width:844,height:390});
+ await tap('貼付');
+ await until(s=>s.editors[0]?.bytes===7,'paste SJIS');
+ const pkg=Buffer.from(hdFat.files.get(csvSource));
+ pkg.write('KXMOB001',40,'ascii');
+ pkg.write(fnv(Buffer.concat([pkg.subarray(0,48),pkg.subarray(56)])).toString(16).padStart(8,'0').toUpperCase(),48,'ascii');
+ await dock.locator('summary').last().tap();
+ const files=dock.locator('input');
+ await files.first().setInputFiles(fileURLToPath(new URL('../public/kgui32/'+manifest.workspace_hdd.image,import.meta.url)));
+ await files.last().setInputFiles({name:'KXMOB001.KGP',mimeType:'application/octet-stream',buffer:pkg});
+ const download=page.waitForEvent('download',{timeout:15000});
+ await tap('複製を保存');
+ const staged=inspectHdd(await readFile(await (await download).path()));
+ assert.deepEqual(staged.files.get('APPS/KXMOB001.KGP'),pkg);
+ assert.ok(!staged.files.has('APPS/KXMOB001.EXE'));
+ for(const [path,bytes] of hdFat.files)assert.deepEqual(staged.files.get(path),bytes,path);
+ assert.ok(!inspectHdd(await disk('hdd')).files.has('APPS/KXMOB001.KGP'));
+ await tap('閉じる');await exit(old,true);await ctx.close();
+ pass('Portrait and landscape KGUI32 tools, explicit Japanese clipboard and paste');
+}
 try{
+ if(only==='all'||only==='mobile')await mobileTools();
  if(only==='all'||only==='search')await workSearch();
  if(only==='all'||only==='drafts')await drafts();
  if(only==='all'||only==='packages')await packages();

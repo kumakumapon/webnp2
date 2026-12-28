@@ -1,0 +1,30 @@
+import { expect, it } from 'vitest';
+import { createFormattedHdd, fatMakeDir, fatReadFile, fatWriteFile, openDiskImage } from '../src/api/fat.ts';
+import { packageId, stageKguiPackage } from '../src/api/kgui-package.ts';
+
+it('stages KGP2 on a detached THD only and refuses corruption and collisions', () => {
+  const source = createFormattedHdd();
+  const vol = openDiskImage(source, 'source.thd');
+  fatMakeDir(vol, 'APPS');
+  const encode = (s: string) => new TextEncoder().encode(s);
+  fatWriteFile(vol, 'APPS/KGAPPS.DAT', encode('KGA1'));
+  const pkg = new Uint8Array(276);
+  pkg.set(encode('MZ'));
+  pkg.set(encode('K386APP1'), 28);
+  pkg.set(encode('KXDEMO01'), 40);
+  pkg.set(encode('K32EXE01'), 72);
+  pkg[84] = 224;
+  pkg[88] = 52;
+  pkg.set(encode('KGP2'), 160);
+  pkg[164] = 1;
+  pkg.set(encode('\x7fELF'), 224);
+  const hash = [...pkg.slice(0, 48), ...pkg.slice(56)].reduce((h, b) => Math.imul(h ^ b, 16777619) >>> 0, 2166136261);
+  pkg.set(encode(hash.toString(16).padStart(8, '0').toUpperCase()), 48);
+  const copy = stageKguiPackage(source, 'source.thd', pkg);
+  const path = 'APPS/KXDEMO01.KGP';
+  expect(fatReadFile(openDiskImage(copy, 'copy.thd'), path)).toEqual(pkg);
+  expect(() => fatReadFile(vol, path)).toThrow();
+  expect(() => stageKguiPackage(copy, 'copy.thd', pkg)).toThrow();
+  pkg[275]++;
+  expect(() => packageId(pkg)).toThrow();
+});
