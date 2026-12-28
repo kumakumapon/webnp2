@@ -70,6 +70,16 @@ export async function verifyFileManager(page) {
   await modal.getByRole('button', { name: /^Size/ }).click();
   assert.deepEqual(await diskNames(), ['ALONG.TXT', 'ZTINY.TXT']);
 
+  await diskPane.getByRole('button', { name: 'Check FAT' }).click();
+  await modal.getByText(/Errors 0 \/ Lost clusters 0/).waitFor();
+  await diskPane.getByRole('button', { name: 'ALONG.TXT', exact: true }).click();
+  const preview = page.locator('.fm-preview');
+  await preview.getByText(large.toString(), { exact: true }).waitFor();
+  await preview.getByRole('button', { name: 'HEX' }).click();
+  assert.match(await preview.locator('pre').innerText(), /^000000  4c 6f 6e 67/);
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await preview.waitFor({ state: 'detached' });
+
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     diskPane.getByText('ALONG.TXT', { exact: true }).dragTo(modal.locator('.fm-staged-list')),

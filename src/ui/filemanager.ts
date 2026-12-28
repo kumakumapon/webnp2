@@ -4,7 +4,7 @@
 // DOM構築・ステージング管理・アーカイブ展開・8.3名変換・転送フローのみを担当する。
 
 import { describeError, t } from './strings.ts';
-import type { FatEntry } from '../api/fat.ts';
+import type { FatEntry, inspectFatUsage } from '../api/fat.ts';
 import { isArchive, extractArchive } from '../api/archive.ts';
 
 /** 転送先/転送元として選択できる1件(実行中スロット or ライブラリ内イメージ)。 */
@@ -26,6 +26,7 @@ export interface FmTarget {
 
 /** filemanager.ts が main.ts 側(WebNP2/IndexedDB)へ委譲する操作。PlayerCallbacksパターンに合わせる。 */
 export interface FileManagerCallbacks {
+  checkFat?(target: FmTarget): Promise<ReturnType<typeof inspectFatUsage>>;
   listTargets(): Promise<FmTarget[]>;
   listDir(target: FmTarget, path: string): Promise<{ entries: FatEntry[]; free: number; total: number }>;
   readFile(target: FmTarget, path: string): Promise<Uint8Array>;
@@ -209,7 +210,17 @@ export function buildFileManagerDialog(container: HTMLElement, callbacks: FileMa
   const spaceLabel = el('div', { class: 'fm-space-label' });
   const deleteBtn = el('button', { type: 'button', class: 'fm-action-btn danger' }, [t('fmDeleteSelectedBtn')]);
   const mkdirBtn = el('button', { type: 'button', class: 'fm-action-btn' }, [t('fmMakeDirBtn')]);
-  const diskActions = el('div', { class: 'fm-disk-actions' }, [deleteBtn, mkdirBtn]);
+  const checkBtn = el('button', { type: 'button', class: 'fm-action-btn' }, [t('fmCheckDisk')]);
+  checkBtn.hidden = !callbacks.checkFat;
+  checkBtn.addEventListener('click', () => void perform(async () => {
+    if (!currentTarget || !callbacks.checkFat) return;
+    const v = await callbacks.checkFat(currentTarget);
+    setStatus(t('fmInspect', {
+      files: v.files, used: formatSize(v.total - v.free), docs: formatSize(v.documents),
+      errors: v.problems, lost: v.unowned,
+    }), !!(v.problems || v.unowned));
+  }));
+  const diskActions = el('div', { class: 'fm-disk-actions' }, [deleteBtn, mkdirBtn, checkBtn]);
   const diskPane = el('div', { class: 'fm-pane fm-pane-disk' }, [
     diskTitle,
     targetRow,
@@ -268,6 +279,7 @@ export function buildFileManagerDialog(container: HTMLElement, callbacks: FileMa
     toHostBtn.disabled = !canUseDisk || selectedDiskNames.size === 0;
     deleteBtn.disabled = toHostBtn.disabled;
     mkdirBtn.disabled = !canUseDisk;
+    checkBtn.disabled = !canUseDisk;
     upBtn.disabled = !canNavigate || currentPath === '';
     for (const button of [hostSelectBtn, createFdBtn, targetSelect, closeBtn]) button.disabled = busy;
     for (const { button } of sortHeaders) button.disabled = !canUseDisk;
@@ -501,6 +513,53 @@ export function buildFileManagerDialog(container: HTMLElement, callbacks: FileMa
     updateControls();
   }
 
+  async function previewFile(entry: FatEntry): Promise<void> {
+    if (!currentTarget || !listingReady) return;
+    const bytes = await callbacks.readFile(currentTarget, joinPath(currentPath, entry.name));
+    if (isArchive(entry.name)) {
+      await addHostFiles([new File([bytes.slice()], entry.name)]);
+      return;
+    }
+    const dialog = el('dialog', { class: 'fm-preview', 'aria-label': entry.name });
+    const close = el('button', { type: 'button', class: 'fm-action-btn' }, [t('fmCloseBtn')]);
+    close.addEventListener('click', () => dialog.close());
+    dialog.append(close, el('strong', {}, [entry.name]));
+    let url: string | undefined;
+    if (/\.(bmp|png|jpe?g|gif)$/i.test(entry.name)) {
+      url = URL.createObjectURL(new Blob([bytes.slice()]));
+      dialog.append(el('img', { src: url, alt: entry.name }));
+    } else {
+      const text = el('pre');
+      const part = bytes.subarray(0, 256 * 1024);
+      const render = (encoding: string) => {
+        const hex = encoding === 'HEX';
+        const data = hex ? part.subarray(0, 8192) : part;
+        text.textContent = (hex
+          ? Array.from({ length: Math.ceil(data.length / 16) }, (_, i) =>
+              (i * 16).toString(16).padStart(6, '0') + '  ' +
+              Array.from(data.subarray(i * 16, i * 16 + 16), n => n.toString(16).padStart(2, '0')).join(' ')
+            ).join('\n')
+          : new TextDecoder(encoding).decode(data)) + (data.length < bytes.length ? '\n…' : '');
+      };
+      for (const encoding of ['Shift_JIS', 'UTF-8', 'HEX']) {
+        const button = el('button', { type: 'button', class: 'fm-action-btn' }, [encoding]);
+        button.addEventListener('click', () => render(encoding));
+        dialog.append(button);
+      }
+      render(/\.md$/i.test(entry.name) ? 'UTF-8' : part.includes(0) ? 'HEX' : 'Shift_JIS');
+      dialog.append(text);
+    }
+    dialog.addEventListener('close', () => {
+      if (url) URL.revokeObjectURL(url);
+      dialog.remove();
+    }, { once: true });
+    for (const eventName of ['keydown', 'keyup', 'keypress'] as const) {
+      dialog.addEventListener(eventName, event => event.stopPropagation());
+    }
+    container.append(dialog);
+    dialog.showModal();
+  }
+
   function renderDiskRow(entry: FatEntry): HTMLElement {
     const selection = el('td', { class: 'fm-col-select' });
     const name = el('td', { class: 'fm-col-name' });
@@ -526,7 +585,11 @@ export function buildFileManagerDialog(container: HTMLElement, callbacks: FileMa
         updateControls();
       });
       selection.append(el('label', { class: 'fm-entry-select' }, [checkbox]));
-      name.append(el('span', { class: 'fm-item-name', title: entry.name }, [entry.name]));
+      const file = el('button', { type: 'button', class: 'fm-folder-btn', title: entry.name }, [
+        el('span', { class: 'fm-item-name' }, [entry.name]),
+      ]);
+      file.addEventListener('click', () => void perform(() => previewFile(entry)));
+      name.append(file);
       row.draggable = true;
       row.addEventListener('dragstart', event => {
         if (!currentTarget || !listingReady) return event.preventDefault();
@@ -795,6 +858,7 @@ export function buildFileManagerDialog(container: HTMLElement, callbacks: FileMa
       upBtn.textContent = t('fmUpDir');
       deleteBtn.textContent = t('fmDeleteSelectedBtn');
       mkdirBtn.textContent = t('fmMakeDirBtn');
+      checkBtn.textContent = t('fmCheckDisk');
       closeBtn.textContent = t('fmCloseBtn');
       renderTargetOptions();
       renderStagedList();

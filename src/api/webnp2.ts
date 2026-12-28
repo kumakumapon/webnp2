@@ -57,6 +57,7 @@ import {
   fatWriteFile,
   fatDeleteFile,
   fatFreeSpace,
+  inspectFatUsage,
   fatMakeDir,
   createFormattedFd,
   DiskError,
@@ -905,6 +906,11 @@ export class WebNP2 extends TypedEmitter<WebNP2EventMap> {
   }
 
   /** FD内のFAT12/16ディスクイメージのファイル一覧と空き容量を返す。path省略時はルート。 */
+  async checkFat(target: { slot: 'fd1' | 'fd2' } | { sourceKey: string }) {
+    const { vol } = 'slot' in target ? this.openSlotFat(target.slot) : await this.openLibraryFat(target.sourceKey);
+    return inspectFatUsage(vol);
+  }
+
   async diskListFiles(slot: 'fd1' | 'fd2', path = ''): Promise<{ entries: FatEntry[]; free: number; total: number }> {
     const { vol } = this.openSlotFat(slot);
     const entries = fatList(vol, path);

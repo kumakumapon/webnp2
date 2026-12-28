@@ -2079,6 +2079,10 @@ function init(): void {
       fileManager: {
         listTargets: () => listFmTargets(),
         listDir: (target, path) => fmListDir(target, path),
+        checkFat: target => {
+          const slot = resolveFmSlot(target);
+          return np2.checkFat(slot ? { slot } : { sourceKey: target.ref });
+        },
         readFile: (target, path) => fmReadFile(target, path),
         writeFile: (target, path, data) => fmWriteFile(target, path, data),
         deleteFile: (target, path) => fmDeleteFile(target, path),
