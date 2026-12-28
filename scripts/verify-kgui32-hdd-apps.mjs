@@ -112,8 +112,8 @@ function csvUpgrade(bytes,state){
  const at=state.data+(state.chains.get(csvSource)[0]-2)*state.clusterBytes;
  const pkg=Buffer.from(state.files.get(csvSource));
  assert.equal(pkg.toString('ascii',160,164),'KGP2');
- assert.equal(pkg.readUInt32LE(164),1);
- pkg.writeUInt32LE(2,164);
+ assert.equal(pkg.readUInt32LE(164),2);
+ pkg.writeUInt32LE(3,164);
  const check=fnv(Buffer.concat([pkg.subarray(0,48),pkg.subarray(56)]));
  pkg.write(check.toString(16).padStart(8,'0').toUpperCase(),48,'ascii');
  pkg.copy(bytes,at,0,168); // only the first cluster changes
@@ -142,6 +142,19 @@ async function csvInFiles(){
  await until(s=>s.canvases[1]?.texts.includes('Cell copied'),'CSV copy selected cell');
  await key('ESC');
  await until(s=>cell(s,103)==='Aki'&&cell(s,106)==='Beta','clear CSV filter');
+ await key('RIGHT');await key('RIGHT');
+ const edit=(await inspect()).canvases[1],button=edit.buttons.find(b=>b.id===7);
+ await click(edit.origin.x+button.x+12,edit.origin.y+button.y+10);
+ await until(s=>s.canvases[1]?.buttons.some(b=>b.text==='Apply'),'cell editor opens');
+ await key('BS');await type('=7-2');await key('ENTER');
+ await until(s=>cell(s,108)==='5','integer formula on the sorted row');
+ await key('CTRL+T');
+ await until(s=>s.canvases[1]?.texts.includes('Sum 7 / 2 numeric cells'),'sum of visible rows');
+ await key('CTRL+S');
+ await until(s=>s.canvases[1]?.texts.includes('Saved Work/SHEET00.CSV'),'save new CSV generation');
+ const files=inspectHdd(await disk('hdd')).files;
+ assert.deepEqual(files.get('WORK/DATA.CSV'),csvBody);
+ assert.deepEqual(files.get('WORK/SHEET00.CSV'),Buffer.concat([csvBody.subarray(0,-3),Buffer.from('=7-2')]));
  await key('ESC');await until(s=>!s.cpu.views[1].state,'CSV closed');
  await end(0);
 }
@@ -184,7 +197,7 @@ async function packages(){
  // Model a different release by changing only the DOS stub message and
  // recomputing its package check. The PM32 payload stays executable.
  const name='APPS/KGTIMER.KGP',upgrade=Buffer.from(installed);
- const csvV2=csvUpgrade(upgrade,state);
+ const csvV3=csvUpgrade(upgrade,state);
  const offset=c=>state.data+(c-2)*state.clusterBytes;
  const startAt=offset(state.chains.get(name)[0]);
  const pkg=Buffer.from(state.files.get(name));
@@ -219,12 +232,12 @@ async function packages(){
  await choose(1);await choose(0,true);
  await choose(2);
  const changed=inspectHdd(await disk('hdd'));
- assert.deepEqual(changed.files.get(csvExe),csvV2);
+ assert.deepEqual(changed.files.get(csvExe),csvV3);
  assert.deepEqual(changed.files.get(csvOld),state.files.get(csvSource));
  await click(98,178);await click(100,280); // restore previous release
  const rolledBack=inspectHdd(await disk('hdd'));
  assert.deepEqual(rolledBack.files.get(csvExe),state.files.get(csvSource));
- assert.deepEqual(rolledBack.files.get(csvOld),csvV2);
+ assert.deepEqual(rolledBack.files.get(csvOld),csvV3);
  await key('ESC');
  await csvInFiles();
  await manage();await choose(2,true);await key('ESC');
@@ -241,7 +254,7 @@ async function packages(){
  const originalOffset=hdFat.data+(hdFat.chains.get(name)[0]-2)*hdFat.clusterBytes;
  pkg.copy(reference,originalOffset,0,128);
  const csvOffset=hdFat.data+(hdFat.chains.get(csvSource)[0]-2)*hdFat.clusterBytes;
- csvV2.copy(reference,csvOffset,0,168);
+ csvV3.copy(reference,csvOffset,0,168);
  const saved=assertHddProtected(reference,final);
  assert.equal(saved.files.get('WORK/KGNOTES.TXT').toString(),'KEEP');
  assert.deepEqual(saved.files.get('WORK/DATA.CSV'),csvBody);
@@ -335,11 +348,62 @@ async function rejection(kind){
  const bytes=kind==='missing-hdd'?null:kind==='foreign'?Buffer.from(hdd):brokenApp(kind==='corrupt');if(kind==='foreign')bytes[528]^=1;
  const old=await boot(bytes);await launch(118,192);await until(s=>s.gui.app?.heartbeat>10,'refused launch completes');await page.waitForTimeout(800);const s=await inspect();assert(s.cpu.views.every(v=>v.state===0));assert(!s.apps.some(a=>a?.magic===0x3243474b&&a.frames>0));assert.equal(sha(await disk('fd1')),sha(original));if(bytes)assert.equal(sha(await disk('hdd')),sha(bytes));await exit(old);await ctx.close();pass(kind+' rejects launch and preserves media and resources');
 }
+async function workSearch(){
+ const source=Buffer.from('Paper receipt');
+ const fixture=withHddFile(withHddFile(hdd,'ORDER.TXT',source),'ORDER2.TXT',source);
+ const first=await boot(fixture);
+ await launch(268,230);
+ await until(s=>s.apps[0]?.magic===0x3246474b&&s.apps[0].frames>0,'Files');
+ await key('CTRL+W');
+ await until(s=>(s.cpu.diagnostics[0].pm32?.samples?.[9]&34)===32,'Work');
+ await key('F7');
+ const textIn=(s,str)=>s.canvases[0]?.texts.some(t=>t.includes(str));
+ await until(s=>s.canvases[0]?.buttons.some(b=>b.text==='Mkdir'||b.text==='New folder')&&!textIn(s,'Loading'),'Work manager');
+ await key('CTRL+F');
+ await until(s=>textIn(s,'Name or contents'),'find files');
+ await type('receipt');await key('ENTER');
+ await until(s=>textIn(s,'1 of 2')&&textIn(s,'Space marks'),'find two matches by content');
+ await type(' ');await key('DOWN');await type(' ');
+ await until(s=>textIn(s,'marked 2'),'two files marked');
+ await type('c');await until(s=>textIn(s,'Copied to Work'),'copy to new folder');
+ const copied=assertHddProtected(fixture,await disk('hdd')).files;
+ for(const name of ['ORDER.TXT','ORDER2.TXT']){
+  assert.deepEqual(copied.get('WORK/'+name),source);
+  assert.deepEqual(copied.get('WORK/COLLECT/'+name),source);
+ }
+ await key('ESC');await exit(first);await ctx.close();
+ pass('Search by content and copy two selected files without changing the originals');
+}
+async function drafts(){
+ const source=Buffer.from('Original');
+ const fixture=withHddFile(hdd,'PLAN.TXT',source);
+ const first=await boot(fixture);
+ await editor();await text(0,'Draft version');
+ await key('CTRL+D');
+ await until(s=>s.canvases[0]?.texts.some(t=>t.includes('KGD0000.TXT')),'explicit draft saved');
+ const exported=await disk('hdd');
+ assert.deepEqual(inspectHdd(exported).files.get('WORK/KGD0000.TXT'),Buffer.from('Draft version'));
+ await exit(first,true);await ctx.close();
+ const second=await boot(exported);
+ await editor();await open(0,'PLAN.TXT',1);
+ await key('CTRL+Q');
+ await until(s=>s.editors[0].mode===9,'compare a draft after reboot');
+ await key('ENTER');
+ await until(s=>s.editors[0].mode===0&&s.editors[0].dirty&&s.editors[0].bytes===13,'restore into memory');
+ await saveAs(0,'KEPT.TXT',1);await until(s=>s.editors[0]?.mode===0&&!s.editors[0]?.dirty,'draft saved as');
+ const files=inspectHdd(await disk('hdd')).files;
+ assert.deepEqual(files.get('WORK/PLAN.TXT'),source);
+ assert.deepEqual(files.get('WORK/KEPT.TXT'),Buffer.from('Draft version'));
+ await exit(second);await ctx.close();
+ pass('Draft compare, restore and Save As preserve original after restart');
+}
 async function standalone(){
  const legacy=await readFile(new URL('../public/kgui32/'+legacyImage,import.meta.url));
  const old=await boot(null,legacy);await editor();location(await inspect(),0,0,false);await exit(old);assert.equal(sha(await disk('fd1')),sha(legacy));await ctx.close();pass('explicit standalone FD compatibility still launches Editor without HDD');
 }
 try{
+ if(only==='all'||only==='search')await workSearch();
+ if(only==='all'||only==='drafts')await drafts();
  if(only==='all'||only==='packages')await packages();
  if(only==='all'||only==='shipped'||only==='registry')await registeredApp();
  if(only==='all'||only==='handler')await registeredHandler();

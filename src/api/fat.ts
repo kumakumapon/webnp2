@@ -979,3 +979,48 @@ export function fatFreeSpace(vol: FatVolume): { total: number; free: number } {
     free: free * vol.bytesPerCluster,
   };
 }
+
+/** Read-only check of FAT mirrors, reachable chains and allocation totals. */
+export function inspectFatUsage(vol: FatVolume) {
+  const { total, free } = fatFreeSpace(vol);
+  const bytes = vol.sectorsPerFat * vol.bytesPerSector;
+  const mirror = vol.image.subarray(vol.fatStartByte, vol.fatStartByte + bytes);
+  let problems = 0;
+  for (let i = 1; i < vol.numFats; i++) {
+    const start = vol.fatStartByte + i * bytes;
+    if (mirror.some((b, offset) => b !== vol.image[start + offset])) problems++;
+  }
+  const seen = new Set<number>();
+  const dirs: (number | null)[] = [null];
+  let files = 0;
+  let documents = 0;
+  let payload = 0;
+  const bad = vol.fatType === 'FAT12' ? 0xff7 : 0xfff7;
+  for (let i = 0; i < dirs.length; i++) {
+    for (const entry of listDirEntries(vol, dirs[i])) {
+      const folder = !!(entry.attr & ATTR_DIRECTORY);
+      if (!folder) {
+        files++;
+        payload += entry.size;
+        if (/\.(txt|md|csv|bmp)$/i.test(entry.name)) documents += entry.size;
+        if (!entry.cluster && !entry.size) continue;
+      }
+      let c = entry.cluster;
+      let length = 0;
+      while (c >= 2 && c < vol.totalClusters + 2 && c < bad - 7 && !seen.has(c)) {
+        seen.add(c);
+        length += vol.bytesPerCluster;
+        c = readFatEntry(vol, c);
+      }
+      if (!length || c <= bad) problems++;
+      else if (folder) dirs.push(entry.cluster);
+      else if (length !== Math.ceil(entry.size / vol.bytesPerCluster) * vol.bytesPerCluster) problems++;
+    }
+  }
+  let unowned = 0;
+  for (let c = 2; c < vol.totalClusters + 2; c++) {
+    const value = readFatEntry(vol, c);
+    if (value && value !== bad && !seen.has(c)) unowned++;
+  }
+  return { total, free, files, documents, payload, unowned, problems };
+}

@@ -2592,3 +2592,17 @@ body.compact-landscape .console-card:not(.controls-visible) .console-footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+.fm-preview {
+  box-sizing: border-box;
+  width: min(92vw, 48rem);
+  max-height: 85dvh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+}
+.fm-preview::backdrop { background: rgb(0 0 0 / 45%); }
+.fm-preview strong { display: block; margin: .6rem 0; }
+.fm-preview button { margin-right: .5rem; }
+.fm-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.fm-preview img { display: block; max-width: 100%; max-height: 65dvh; }

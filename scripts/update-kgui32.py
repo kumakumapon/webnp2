@@ -243,7 +243,7 @@ def main():
     fd_files = {**files, 'KDESK.TXT': FD_KDESK_GUIDE,
                 'COLORS.BMP': (source/'tools/window/build/COLORS-FD.BMP').read_bytes()}
     image, entries = helper.make_image(original[:1024], files['IO.SYS'],
-        [(name,data) for name,data in fd_files.items() if name not in excluded and name not in FD_OMITTED],
+        [(name,data) for name,data in fd_files.items() if name not in excluded and name not in FD_OMITTED and name != 'K32RUN.EXE'],
         kernel=files['MSDOS.SYS'],command=files['COMMAND.COM'],autoexec=autoexec)
     entries.append(add_workspace(image))
     if fd_free(image) < 24*1024:
@@ -296,6 +296,7 @@ def main():
         'ui_language':{'version':1,'languages':['en','ja'],'default':'en','switch':'F8','live_apps':True,'preserves_document_and_composition':True},
         'fd_omitted_diagnostics':list(FD_OMITTED_DIAGNOSTICS),
         'fd_omitted_aliases':list(FD_OMITTED_ALIASES),
+        'legacy_fd_only_omissions':['K32RUN.EXE'],
         'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':32,'shared_records':True,'max_children':30,'broker_version':3,'dynamic_xms':True,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':16,'message_pool':64,'pipes':32,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':'dynamic','background_pipelines':True,'shell_services':True,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
         'dos_terminal_modes':{'version':2,'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
             'columns':[40,80],'rows':[20,25],'gaiji_glyphs':188,'private_vram_bytes':262144,'graphics_pages':2,'independent_access_display_pages':True,'backing_bytes':950272,'private_glyph_offset':675840,'extended_diagnostic':'KVEXT.COM','bios18_functions':[10,11,12,13,14,17,18,19,22,64,65,66],'keyboard_functions':[0,1,2,3,5],'dos_console_flush':True,'word_io_ports':[96,98,160,162,164,166],'denied_io_widths':[32],

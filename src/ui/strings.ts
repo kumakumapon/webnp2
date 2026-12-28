@@ -343,6 +343,8 @@ interface Dict {
   fmMakeDirInvalidName(args: { name: string }): string;
   fmCreateTransferFdBtn(): string;
   fmTransferFdCreated(args: { name: string }): string;
+  fmCheckDisk(): string;
+  fmInspect(args: { files: number; used: string; docs: string; errors: number; lost: number }): string;
   fmFreeSpaceLabel(args: { free: string; total: string }): string;
   fmSelectEditableTarget(): string;
   fmEmptyDir(): string;
@@ -806,6 +808,8 @@ const STRINGS: Record<Lang, Dict> = {
     fmMakeDirInvalidName: ({ name }) => `フォルダ名は8.3形式にしてください(2バイト文字/長い名前は不可): ${name}`,
     fmCreateTransferFdBtn: () => '転送用FDを作成',
     fmTransferFdCreated: ({ name }) => `転送用FD「${name}」を作成しました。`,
+    fmCheckDisk: () => 'FAT検査',
+    fmInspect: ({ files, used, docs, errors, lost }) => `使用 ${used} / ${files}ファイル / 文書・画像 ${docs} / 異常 ${errors} / 未参照クラスタ ${lost}`,
     fmFreeSpaceLabel: ({ free, total }) => `空き容量: ${free} / ${total}`,
     fmSelectEditableTarget: () =>
       '編集可能なディスクを選択してください(D88は非対応、HDDは起動前のみ編集できます)。',
@@ -1233,6 +1237,8 @@ const STRINGS: Record<Lang, Dict> = {
     fmMakeDirInvalidName: ({ name }) => `Folder name must be 8.3 format (no double-byte/long names): ${name}`,
     fmCreateTransferFdBtn: () => 'Create Transfer FD',
     fmTransferFdCreated: ({ name }) => `Created transfer FD "${name}".`,
+    fmCheckDisk: () => 'Check FAT',
+    fmInspect: ({ files, used, docs, errors, lost }) => `Used ${used} / ${files} files / Documents and images ${docs} / Errors ${errors} / Lost clusters ${lost}`,
     fmFreeSpaceLabel: ({ free, total }) => `Free space: ${free} / ${total}`,
     fmSelectEditableTarget: () =>
       'Select an editable disk (D88 is unsupported; HDD images can only be edited before boot).',
