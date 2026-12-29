@@ -101,10 +101,14 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
   };
   pad.ontouchcancel = () => { origin = undefined; };
   for (const [label, key] of Object.entries({
+    '窓一覧': 'W', '窓の配置': 'D', '最近使った項目': 'R', '検索': '',
     '前へ': 'J', '次へ': 'L', '最大/復元': 'X', '最前面': 'Z',
     Files: 'F', Editor: 'E', Image: 'I', '電卓': 'C',
     '予定': 'Y', '導入': 'P', 'タスク': 'T', '通知': 'N',
-  })) button(label, () => send(key, true));
+  })) button(label, () => {
+    if (['W','D','R',''].includes(key)) show(false);
+    return key ? send(key, true) : send('CTRL+K');
+  });
   let move = false, rename = false;
   for (let i = 1; i <= 4; i++) {
     const name = 'kg-space-' + i;

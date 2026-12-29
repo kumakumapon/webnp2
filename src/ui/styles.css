@@ -2656,3 +2656,8 @@ body.compact-landscape .console-card:not(.controls-visible) .console-footer {
 #kg-tools output { display: block; color: #ffe496; position: sticky; bottom: 0; background: #102238; }
 #kg-tools.kg-left { left: max(8px, env(safe-area-inset-left)); right: auto; text-align: left; }
 #kg-tools.kg-large button { min-height: 56px; font-size: 16px; }
+/* Keep the player controls and the collapsed Kuma handle independently tappable. */
+body.compact-landscape #kg-tools:not(.kg-left) {
+  bottom: max(84px, calc(60px + env(safe-area-inset-bottom)));
+}
+body.compact-landscape #kg-tools section { max-height: min(55dvh, calc(100dvh - 142px)); }
