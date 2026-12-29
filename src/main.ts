@@ -19,9 +19,12 @@ import { Bridge } from './api/bridge.ts';
 import { WEBNP2_VERSION_FOOTER } from './version.ts';
 import { MSDOS2_BOOT_URL } from './bundled-msdos2.ts';
 import { MSDOS4_BOOT_URL, MSDOS4_IMAGE_URL, MSDOS4_STARTS_KDESK } from './bundled-msdos4.ts';
+import { environmentNeedsFd, isEnvironment, takeEnvironment } from './api/kgui-environment.ts';
+import { openKguiEnvironments } from './ui/kgui-environments.ts';
 import { K386_BOOT_URL, K386_HIGH_COLOR_BOOT_URL } from './bundled-k386.ts';
 import {
   KGUI32_BOOT_URL,
+  KGUI32_PAIRED_BOOT_URL,
   KGUI32_HIGH_COLOR_BOOT_URL,
   KGUI32_FD_BOOT_URL,
   KGUI32_FD_HIGH_COLOR_BOOT_URL,
@@ -303,6 +306,7 @@ async function resolveImage(
   sourceKeyOverride?: string,
 ): Promise<UrlSlotOutcome> {
   if (!url) return { kind: 'none' };
+  if (isEnvironment(url)) throw new Error('環境管理から起動してください');
 
   const requiredKind: 'hdd' | 'fd' = slot === 'hdd' ? 'hdd' : 'fd';
   // URL由来の圧縮ファイルは展開後の各エントリを `arcurl:<url>/<エントリ名>` に保存するため、
@@ -405,6 +409,7 @@ function finishArchiveImages(
  * HDD/FD混在のZIPもそのまま登録できる(スロットへ挿入する時点で既存の種別チェックが効く)。
  */
 async function resolveLibUrl(url: string, label: string): Promise<LibUrlOutcome> {
+  if (isEnvironment(url)) throw new Error('環境管理から起動してください');
   const groupId = `arcurl:${url}`;
   const groupPrefix = `${groupId}/`;
   const storedGroupItems = await db.getAllByPrefix(groupPrefix);
@@ -825,7 +830,7 @@ async function bootWithImages(images: {
             alreadyPersisted: images.fd2.resumed,
           }
         : undefined,
-      extMemMB: memParam,
+      extMemMB: images.hdd && isEnvironment(images.hdd.sourceKey) ? Math.max(16, memParam ?? 16) : memParam,
       clkMult: clkParam,
       graphicsAdapter: params.get('video') === 'cirrus' ? 'cirrus' : undefined,
       roms,
@@ -930,12 +935,24 @@ async function bootFromLibrary(sourceKey: string): Promise<void> {
       resumed: true,
     };
 
+    let fd1 = pendingBoot.fd1;
+    if (isEnvironment(sourceKey)) {
+      fd1 = undefined;
+      if (environmentNeedsFd(pending.bytes)) {
+        const url = KGUI32_PAIRED_BOOT_URL && new URL(KGUI32_PAIRED_BOOT_URL, location.href).searchParams.get('fd1');
+        if (!url) throw new Error('対応する KGUI32 起動 FD がありません');
+        const outcome = await resolveImage('fd1',url,'FD1',`kg-fd:${sourceKey}:${url}`);
+        if (outcome.kind !== 'single') throw new Error('KGUI32 起動 FD が読めません');
+        fd1 = outcome.image;
+      }
+    }
+    if (bootStarted) return;
     bootStarted = true;
     ui.hideOverlay();
     setStatusT('statusPreparing');
     // FD起動でも、セット済みのHDDがあれば一緒に載せる。
     await bootWithImages(
-      kind === 'hdd' ? { hdd: pending, fd1: pendingBoot.fd1, fd2: pendingBoot.fd2 } : { hdd: pendingBoot.hdd, fd1: pending },
+      kind === 'hdd' ? { hdd: pending, fd1, fd2: isEnvironment(sourceKey) ? undefined : pendingBoot.fd2 } : { hdd: pendingBoot.hdd, fd1: pending },
     );
   });
 }
@@ -1921,6 +1938,19 @@ async function handlePasteText(text: string): Promise<boolean> {
   }
 }
 
+async function bootEnvironment(ticket: string): Promise<void> {
+  const clean = new URL(location.href);
+  clean.searchParams.delete('kgboot');
+  history.replaceState(null, '', clean.href);
+  try {
+    const key = takeEnvironment(ticket, sessionStorage);
+    if (key) await bootFromLibrary(key);
+  } catch (error) {
+    ui.hideProgress();
+    setStatusT('statusBootFailed', [{message: describeError(error)}], true);
+  }
+}
+
 function init(): void {
   applyDocumentStrings();
   ui = buildPlayerUI(
@@ -1930,6 +1960,7 @@ function init(): void {
         attemptResumeAudio();
         void doBoot(false);
       },
+      onEnvironments: () => openKguiEnvironments(np2),
       onStartFreeDos: () => {
         attemptResumeAudio();
         void doBoot(true);
@@ -2214,6 +2245,11 @@ function init(): void {
     return;
   }
 
+  const ticket = params.get('kgboot');
+  if (ticket && !diskSpecified && !bridgeConnection && !runParam) {
+    void bootEnvironment(ticket);
+    return;
+  }
   // run=1 の場合はオーバーレイのクリック操作を待たずページロード後すぐにコアを起動する
   // (ディスク未指定でもrun=1だけで自動起動する)。
   if (runParam) {

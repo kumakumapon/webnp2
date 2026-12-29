@@ -1,0 +1,26 @@
+#kg-environment-dialog {
+  width: min(92vw, 420px);
+  max-height: 88dvh;
+  box-sizing: border-box;
+  background: #102238;
+  color: #f2f8ff;
+  border: 1px solid #527392;
+  border-radius: 14px;
+  font: 15px/1.5 system-ui, sans-serif;
+  overscroll-behavior: contain;
+}
+#kg-environment-dialog::backdrop { background: #0008; }
+#kg-environment-dialog h2 { margin: 0 0 8px; font-size: 18px; }
+#kg-environment-dialog :is(input, button, select) {
+  box-sizing: border-box;
+  min-height: 44px;
+  border: 1px solid #527392;
+  border-radius: 8px;
+  font: 16px system-ui, sans-serif;
+  width: 100%;
+  padding: 8px;
+  margin: 4px 0;
+}
+#kg-environment-dialog button { color: inherit; background: #075e74; }
+#kg-environment-dialog button:disabled { opacity: .55; }
+#kg-environment-dialog output { display: block; color: #ffe496; overflow-wrap: anywhere; }

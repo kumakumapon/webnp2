@@ -1,3 +1,4 @@
+import { runKguiSnapshot, type SnapshotOperation } from './kgui-snapshot.ts';
 import { classifyDiskKind } from './disk-kind.ts';
 // API層: CommandBus + WebNP2 クラス。
 // UI はこの層を経由してのみコアを操作する（制御プレーン方針。docs/DESIGN.md 参照）。
@@ -276,6 +277,8 @@ export class WebNP2 extends TypedEmitter<WebNP2EventMap> {
   private canvas: HTMLCanvasElement;
   private fs: EmscriptenFS | null = null;
   /** boot()時のhostdrv.root(既定'/hostdrv')。hostdrv未設定でbootした場合はnullのまま。 */
+  private snapshotRoms: string[] = [];
+  private snapshotBusy = false;
   private hostdrvRoot: string | null = null;
   private mounted = new Map<DiskSlot, MountedEntry>();
   private persistTimer: ReturnType<typeof setInterval> | null = null;
@@ -518,6 +521,7 @@ export class WebNP2 extends TypedEmitter<WebNP2EventMap> {
     try {
       const fs = await bootCore(bootConfig, this.canvas);
       this.fs = fs;
+      this.snapshotRoms = params.roms?.map(rom => rom.name.toLowerCase()) ?? [];
       this.hostdrvRoot = params.hostdrv ? (params.hostdrv.root ?? DEFAULT_HOSTDRV_ROOT) : null;
 
       this.mounted.clear();
@@ -715,6 +719,28 @@ export class WebNP2 extends TypedEmitter<WebNP2EventMap> {
     if (prev.length !== bytes.length) return true;
     const next = this.snapshotOf(bytes);
     return !bytesEqual(prev.head, next.head) || !bytesEqual(prev.tail, next.tail);
+  }
+
+  /** Automatic persistence may log a failure and return. Do not navigate away
+   * unless the last completed write still matches every mounted disk. */
+  async persistForEnvironmentSwitch(): Promise<void> {
+    await this.persistNow({force: true});
+    for (const entry of this.mounted.values()) {
+      const current = this.fs && statDiskFile(this.fs, entry.name);
+      const saved = entry.lastSavedStat;
+      if (this.persisting || !current || !saved || current.size !== saved.size || current.mtimeMs !== saved.mtimeMs) {
+        throw new Error('保存完了を確認できないため切り替えを中止しました。空き容量と書き込み状態を確認してください。');
+      }
+    }
+  }
+
+  /** Read-only detached copy for a newly named KGUI32 environment. */
+  copyHddBytes(): ArrayBuffer {
+    const entry = this.mounted.get('hdd');
+    if (!this.fs || !entry) throw new Error('HDD がありません');
+    const bytes = readDiskFile(this.fs, entry.name);
+    return bytes.buffer instanceof ArrayBuffer && bytes.byteLength === bytes.buffer.byteLength
+      ? bytes.buffer : bytes.slice().buffer;
   }
 
   /** 現在のイメージをダウンロードさせる。 */
@@ -1251,6 +1277,23 @@ export class WebNP2 extends TypedEmitter<WebNP2EventMap> {
       this.emit('log', { level: 'info', message: `loadState finished with warnings (rc=${rc})` });
     }
     this.emit('stateLoaded', {});
+  }
+
+  async kguiSnapshot(operation: SnapshotOperation, slot: number): Promise<number> {
+    if (!this.fs || this.hostdrvRoot) throw new Error('通常の KGUI32 HDD 起動が必要です');
+    if (this.snapshotBusy) throw new Error('スナップショットの処理中です');
+    this.snapshotBusy = true;
+    try {
+      const rc = await runKguiSnapshot(this.fs, () => this.getMountedImages(), this.snapshotRoms, operation, slot);
+      if (operation === 'save') this.emit('stateSaved', {});
+      if (operation === 'restore') {
+        this.mousePos = null;
+        this.emit('stateLoaded', {});
+      }
+      return rc;
+    } finally {
+      this.snapshotBusy = false;
+    }
   }
 
   private validateSlot(slot: string): string {

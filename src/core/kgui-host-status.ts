@@ -104,7 +104,7 @@ export class KguiHostStatus {
   }
 
   // Resolve again on each explicit exchange. Never cache arena addresses across resets.
-  exchange(text?: string): string {
+  private sharedPage(link: boolean) {
     if (!this.gesture()) throw new Error('KGUI32 が起動していません');
     const owner = dataView(this.memory.read(this.address, size)).getUint32(16, true) * 16;
     const block = this.memory.read(owner, Math.min(65536, end - owner));
@@ -126,6 +126,33 @@ export class KguiHostStatus {
     const address = arena + pages * 4096;
     if ((pages !== 2 && pages !== 4) || length > 1024 || arena < start || address + 4096 > end ||
         (arena < owner + block.length && address + 4096 > owner)) throw new Error('共有領域が不正です');
+    if (link && (offset + 100 > block.length || view.getUint32(offset + 96, true) !== 0x314c464b)) {
+      throw new Error('ファイル転送対応の KGUI32 が必要です');
+    }
+    return { address, length, lengthAddress: owner + offset + 92 };
+  }
+
+  fileChannel() {
+    const { address } = this.sharedPage(true);
+    const cookie = this.cookie;
+    const validate = () => {
+      if (this.sharedPage(true).address !== address || this.cookie !== cookie) throw new Error('ゲストが切り替わりました');
+    };
+    return {
+      send: (packet: Uint8Array) => {
+        if (packet.length !== 1024) throw new Error('転送サイズが不正です');
+        validate();
+        this.memory.write(address + 1024, packet);
+      },
+      receive: () => {
+        validate();
+        return this.memory.read(address + 2048, 1024);
+      },
+    };
+  }
+
+  exchange(text?: string): string {
+    const { address, length, lengthAddress } = this.sharedPage(false);
     const decode = (data: Uint8Array) => new TextDecoder('shift_jis', { fatal: true }).decode(data);
     if (text === undefined) return decode(this.memory.read(address, length));
     const normalized = text.replace(/\r\n?/g, '\n');
@@ -135,7 +162,7 @@ export class KguiHostStatus {
     if (skipped.length || decode(payload) !== normalized) throw new Error('Shift-JIS で表現できない文字があります');
     if (payload.length > 1024) throw new Error('Shift-JIS で 1024 バイトを超えています');
     this.memory.write(address, payload);
-    this.memory.write(owner + offset + 92, Uint8Array.of(payload.length, payload.length >> 8, 0, 0));
+    this.memory.write(lengthAddress, Uint8Array.of(payload.length, payload.length >> 8, 0, 0));
     return normalized;
   }
 
@@ -167,6 +194,7 @@ export class KguiHostStatus {
 }
 
 const kguiStatus = new KguiHostStatus({ read: coreReadMemory, write: coreWriteMemory });
+export function kguiFileChannel() { return kguiStatus.fileChannel(); }
 export function exchangeKguiText(text?: string): string { return kguiStatus.exchange(text); }
 export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }
 export function syncKguiHostStatus(now: number): void {
