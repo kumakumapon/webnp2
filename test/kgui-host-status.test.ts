@@ -58,6 +58,27 @@ describe('KGUI32 host status mailbox', () => {
     expect(driver.getUint8(255)).toBe(66);
   });
 
+  it('keeps Shift down until Ctrl+K is consumed and releases it across failures', async () => {
+    const { install, status } = guest();
+    const driver = install(0x30200, 42);
+    driver.setUint8(254, 128);
+    status.sync(false, 0);
+    const events: boolean[] = [];
+    const shift = (down: boolean) => { events.push(down); };
+    const pending = status.openKuma(shift, async () => {
+      driver.setUint32(48, 1, true);
+    });
+    await Promise.resolve();
+    expect(events).toEqual([true]);
+    driver.setUint32(144, 11, true);
+    await pending;
+    expect(events).toEqual([true, false]);
+    await expect(status.openKuma(shift, async () => {
+      driver.setUint32(20, 43, true);
+    })).rejects.toThrow('切り替わりました');
+    expect(events).toEqual([true, false, true, false]);
+  });
+
   it('ignores old, stopped and ambiguous records and follows a new session', () => {
     const g = guest(), old = 0x30000, next = 0x50000, other = 0x70000;
     g.install(old, 20, false);
@@ -95,10 +116,21 @@ describe('KGUI32 D13 explicit clipboard', () => {
     expect(() => status.exchange('日'.repeat(513))).toThrow();
     expect(() => status.exchange('😀')).toThrow();
     expect(status.exchange()).toBe('日本\nabc');
+    expect(() => status.fileChannel()).toThrow();
+    record.setUint32(96, 0x314c464b, true);
+    const link = status.fileChannel();
+    expect(() => link.send(new Uint8Array(1025))).toThrow();
+    link.send(new Uint8Array(1024).fill(7));
+    expect(writes[2]).toBe(0x54400);
+    ram[0x54800] = 19;
+    expect(link.receive()[0]).toBe(19);
+    expect(status.exchange()).toBe('日本\nabc');
+    record.setUint32(20, 0x6000, true);
+    expect(() => link.send(new Uint8Array(1024))).toThrow();
     record.setUint32(20, 0x3000, true);
     expect(() => status.exchange('x')).toThrow();
     driver.setUint32(20, 43, true);
     expect(() => status.exchange()).toThrow();
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
   });
 });

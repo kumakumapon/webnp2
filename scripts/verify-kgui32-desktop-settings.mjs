@@ -1,5 +1,7 @@
 // Exercises the shipped HDD, guest settings and host status without starting a server.
 import assert from 'node:assert/strict';
+import { verifyDesktopLink } from './kgui32-desktop-link.mjs';
+import { verifyKguiSnapshot } from './kgui32-snapshot.mjs';
 import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {toolsHarness, fnv} from './kgui32-tools-harness.mjs';
@@ -412,6 +414,9 @@ try {
   await h.closeContext();
   const session = await sessionRoundTrip(original);
   await writeFile(join(output,'performance.json'),JSON.stringify({video,browserBootMs,editorInputMs,startup,finalPerf,session},null,2)+'\n');
+  await h.closeContext();
+  await verifyDesktopLink(h, tap);
+  await verifyKguiSnapshot(h);
   await h.finish();
 } catch (error) {
   await h.fail(error);

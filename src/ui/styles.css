@@ -2651,6 +2651,9 @@ body.compact-landscape .console-card:not(.controls-visible) .console-footer {
   gap: 5px;
 }
 #kg-tools textarea, #kg-tools input { width: 100%; box-sizing: border-box; font-size: 16px; }
+#kg-link input, #kg-snapshots select { min-height: 44px; margin: 4px 0 8px; font-size: 16px; }
+#kg-link input[type=text], #kg-snapshots select { border: 1px solid #547596; border-radius: 8px; padding: 6px; }
+#kg-tools button:disabled { opacity: .55; }
 #kg-tools summary { margin: 5px 0; min-height: 0; padding: 12px; }
 #kg-tools .kg-pad { touch-action: none; text-align: center; line-height: 44px; margin-bottom: 6px; color: #96ebee; }
 #kg-tools output { display: block; color: #ffe496; position: sticky; bottom: 0; background: #102238; }

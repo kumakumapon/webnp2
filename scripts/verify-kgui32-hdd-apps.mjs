@@ -416,7 +416,7 @@ async function mobileTools(){
  await dock.locator('summary').first().tap();
  const shared=dock.locator('textarea');
  await shared.fill('日本abc');await tap('ゲストへ');
- assert.match(await dock.locator('output').innerText(),/共有しました/);
+ assert.match(await dock.locator('section > output').innerText(),/共有しました/);
  await shared.fill('');await tap('ゲストから');assert.equal(await shared.inputValue(),'日本abc');
  await page.setViewportSize({width:844,height:390});
  await tap('貼付');
@@ -424,8 +424,8 @@ async function mobileTools(){
  const pkg=Buffer.from(hdFat.files.get(csvSource));
  pkg.write('KXMOB001',40,'ascii');
  pkg.write(fnv(Buffer.concat([pkg.subarray(0,48),pkg.subarray(56)])).toString(16).padStart(8,'0').toUpperCase(),48,'ascii');
- await dock.locator('summary').last().tap();
- const files=dock.locator('input');
+ await dock.locator('#kg-package summary').tap();
+ const files=dock.locator('#kg-package input');
  await files.first().setInputFiles(fileURLToPath(new URL('../public/kgui32/'+manifest.workspace_hdd.image,import.meta.url)));
  await files.last().setInputFiles({name:'KXMOB001.KGP',mimeType:'application/octet-stream',buffer:pkg});
  const download=page.waitForEvent('download',{timeout:15000});

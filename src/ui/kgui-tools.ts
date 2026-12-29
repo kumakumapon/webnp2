@@ -1,4 +1,8 @@
-import { exchangeKguiText, kguiGesture } from '../core/kgui-host-status.ts';
+import { openKguiEnvironments } from './kgui-environments.ts';
+import { addKguiSnapshots } from './kgui-snapshots.ts';
+import { exchangeWorkFile, workFileName } from '../core/kgui-file.ts';
+import { NAMED_KEYS } from '../api/keymap.ts';
+import { exchangeKguiText, kguiGesture, kguiFileChannel, openKuma } from '../core/kgui-host-status.ts';
 import { stageKguiPackage } from '../api/kgui-package.ts';
 import type { WebNP2 } from '../api/webnp2.ts';
 
@@ -16,11 +20,20 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
         <textarea rows="2" maxlength="1024" aria-label="共有テキスト" placeholder="ここに入力・貼り付け"></textarea>
         <div class="kg-text"></div>
       </details>
-      <details><summary>KGP を別の HDD に追加</summary>
+      <details id="kg-package"><summary>KGP を別の HDD に追加</summary>
         <p>信頼できる KGP2 のみ選択してください。複製を起動後、Packages で導入を確認します。</p>
         <label>元のアプリ HDD <input type="file" accept=".thd"></label>
         <label>追加する KGP <input type="file" accept=".kgp"></label>
         <button type="button">複製を保存</button>
+      </details>
+      <details id="kg-link">
+        <summary>Work とファイル転送</summary>
+        <p>1 MiB までの TXT・CSV・BMP・BIN。送信先は新規ファイルのみです。開始後、Files の「Allow」で許可します。</p>
+        <label>送るファイル<input type="file" accept=".txt,.csv,.bmp,.bin"></label>
+        <label>Work のファイル名<input type="text" placeholder="NOTE.TXT" maxlength="12" autocomplete="off"></label>
+        <button type="button">Work へ送る</button>
+        <button type="button">Work から受取</button>
+        <button type="button" disabled>中止</button>
       </details>
       <output aria-live="polite"></output>
     </section>
@@ -44,14 +57,21 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
   function report(error: unknown) {
     status.value = error instanceof Error ? error.message : String(error);
   }
-  async function send(key: string, menu = false) {
-    if (busy || !kguiGesture()) return;
+  async function send(key: string, menu = false, required = false) {
+    if (busy || !kguiGesture()) {
+      if (required) throw new Error('KGUI32 の準備ができていません');
+      return;
+    }
     busy = true;
     try {
-      if (menu) await np2.sendKeys('CTRL+SHIFT+K');
+      if (menu) await openKuma(down => np2.sendKey(NAMED_KEYS.SHIFT, down), () => np2.sendKeys('CTRL+K'));
       if (key && kguiGesture()) await np2.sendKeys(key);
-      status.value = '';
-    } catch (error) { report(error); }
+      else if (required) throw new Error('KGUI32 が終了しました');
+      if (!required) status.value = '';
+    } catch (error) {
+      if (required) throw error;
+      report(error);
+    }
     finally { busy = false; }
   }
   function button(label: string, action: () => unknown, parent = grid) {
@@ -163,8 +183,14 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
   button('ゲストから', () => { input.value = exchangeKguiText(); input.select(); }, text);
   button('端末から', async () => { input.value = await navigator.clipboard.readText(); }, text);
   button('端末へ', () => navigator.clipboard.writeText(input.value), text);
-  const [disk, pkg] = dock.querySelectorAll<HTMLInputElement>('input');
-  dock.querySelector<HTMLButtonElement>('details > button')!.onclick = async () => {
+  let transfer: AbortController | undefined;
+  const snapshotBusy = addKguiSnapshots(np2, panel, () => busy || !!transfer);
+  button('環境管理', () => {
+    if (busy || transfer || snapshotBusy()) throw new Error('処理の完了を待ってください');
+    openKguiEnvironments(np2);
+  });
+  const [disk, pkg] = dock.querySelectorAll<HTMLInputElement>('#kg-package input');
+  dock.querySelector<HTMLButtonElement>('#kg-package > button')!.onclick = async () => {
     try {
       const source = disk.files?.[0], file = pkg.files?.[0];
       if (!source || !file || file.size > 65536 || source.size > 128 * 1024 * 1024) {
@@ -180,11 +206,49 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
       status.value = '複製を保存しました';
     } catch (error) { report(error); }
   };
+  const [file, name] = dock.querySelectorAll<HTMLInputElement>('#kg-link input');
+  const [upload, download, cancel] = dock.querySelectorAll<HTMLButtonElement>('#kg-link button');
+  file.onchange = () => { name.value = file.files?.[0]?.name.toUpperCase() ?? ''; };
+  cancel.onclick = () => transfer?.abort();
+  const transferFile = async (sending: boolean) => {
+    if (busy || transfer || snapshotBusy()) return;
+    transfer = new AbortController();
+    file.disabled = name.disabled = upload.disabled = download.disabled = true;
+    cancel.disabled = false;
+    try {
+      const target = workFileName(name.value);
+      const source = file.files?.[0];
+      if (sending && (!source || source.size > 1048576)) throw new Error('1 MiB 以下のファイルを選んでください');
+      const bytes = sending && source ? new Uint8Array(await source.arrayBuffer()) : undefined;
+      if (transfer.signal.aborted) throw new Error('転送を中止しました');
+      const channel = kguiFileChannel();
+      status.value = 'Files で転送を許可してください';
+      show(false);
+      const data = await exchangeWorkFile(channel, target, bytes, () => send('U', true, true),
+        message => { status.value = message; }, transfer.signal);
+      if (data) {
+        const a = document.createElement('a');
+        a.download = target;
+        a.href = URL.createObjectURL(new Blob([data.slice()]));
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+      }
+      status.value = target + ' 転送完了';
+    } catch (error) { report(error); }
+    finally {
+      file.disabled = name.disabled = upload.disabled = download.disabled = false;
+      cancel.disabled = true;
+      transfer = undefined;
+      if (!dock.hidden) show(true);
+    }
+  };
+  upload.onclick = () => transferFile(true);
+  download.onclick = () => transferFile(false);
   let requested = new URLSearchParams(location.search).get('kgapp');
   return (active: boolean) => {
     if (dock.hidden === !active) return;
     dock.hidden = !active;
-    if (!active) { show(false); scale(1); input.value = ''; status.value = ''; }
+    if (!active) { transfer?.abort(); file.value = name.value = ''; show(false); scale(1); input.value = ''; status.value = ''; }
     if (active && requested && Object.hasOwnProperty.call(apps, requested)) {
       void send(apps[requested as keyof typeof apps], true);
       requested = null;

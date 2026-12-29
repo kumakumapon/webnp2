@@ -72,6 +72,7 @@ interface Dict {
   startBtnK386HighColor(): string;
   startBtnKgui32(): string;
   kgui32BootOptions(): string;
+  kgui32Environments(): string;
   startBtnKgui32HighColor(): string;
   startBtnKgui32Fd(): string;
   startBtnKgui32FdHighColor(): string;
@@ -575,6 +576,7 @@ const STRINGS: Record<Lang, Dict> = {
     startBtnK386HighColor: () => 'KDESK/386（800×600・65,536色）で起動',
     startBtnKgui32: () => 'KGUI32 で起動',
     kgui32BootOptions: () => 'KGUI32 の起動オプション',
+    kgui32Environments: () => 'KGUI32 環境管理',
     startBtnKgui32HighColor: () => 'ハイカラー（Cirrus）',
     startBtnKgui32Fd: () => 'FD 起動（PEGC）',
     startBtnKgui32FdHighColor: () => 'FD 起動（Cirrus）',
@@ -1001,6 +1003,7 @@ const STRINGS: Record<Lang, Dict> = {
     startBtnK386HighColor: () => 'Start KDESK/386 (800×600, 65,536 colors)',
     startBtnKgui32: () => 'Start KGUI32',
     kgui32BootOptions: () => 'KGUI32 boot options',
+    kgui32Environments: () => 'KGUI32 environments',
     startBtnKgui32HighColor: () => 'High color (Cirrus)',
     startBtnKgui32Fd: () => 'Boot from FD (PEGC)',
     startBtnKgui32FdHighColor: () => 'Boot from FD (Cirrus)',

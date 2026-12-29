@@ -53,6 +53,7 @@ export interface DroppedFile {
 
 export interface PlayerCallbacks {
   onStart: () => void;
+  onEnvironments?: () => void;
   /** オーバーレイの「FreeDOS(98) で起動」ボタン押下時（offerFreeDosChoice時のみ表示）。 */
   onStartFreeDos: () => void;
   onExportDisk: (slot: DiskSlot) => void;
@@ -654,10 +655,12 @@ export function buildPlayerUI(
     bootLink(options.kgui32FdBootUrl, 'start-btn-kgui32-fd', () => t('startBtnKgui32Fd')),
     bootLink(options.kgui32FdHighColorBootUrl, 'start-btn-kgui32-fd-highcolor', () => t('startBtnKgui32FdHighColor')),
   ].filter(link => link !== undefined);
+  const environments = el('button', { type: 'button', id: 'kg-environments', class: 'start-btn' }, [t('kgui32Environments')]);
+  if (callbacks.onEnvironments) environments.addEventListener('click', callbacks.onEnvironments);
   const profileSummary = el('summary', { class: 'start-btn' }, [t('kgui32BootOptions')]);
   const bootProfiles = profileLinks.length ? el('details', { class: 'boot-profiles' }, [
     profileSummary,
-    el('div', { class: 'boot-profile-links' }, profileLinks),
+    el('div', { class: 'boot-profile-links' }, callbacks.onEnvironments ? [...profileLinks, environments] : profileLinks),
   ]) : undefined;
   // ライブラリが空の場合もあるため既定は非表示。起動可否は非同期チェック後に表示する。
   const libraryStartBtn = el('button', { class: 'start-btn start-btn-library hidden', type: 'button' }, [
@@ -3034,6 +3037,7 @@ export function buildPlayerUI(
       labelBootCards();
       if (freeDosBtn) freeDosBtn.textContent = t('startBtnFreeDos');
       profileSummary.textContent = t('kgui32BootOptions');
+      environments.textContent = t('kgui32Environments');
       for (const { link, url, label } of bootLinks) {
         link.textContent = label();
         link.href = `${url}&lang=${getLang()}`;

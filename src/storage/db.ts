@@ -177,6 +177,26 @@ export async function restoreImages(images: readonly StoredImage[]): Promise<voi
   });
 }
 
+/** Walk a disk group one record at a time so listing large HDDs does not
+ * retain every THD in memory. */
+export async function listNamesByPrefix(prefix: string): Promise<Array<{sourceKey: string; name: string}>> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readonly');
+    const req = tx.objectStore(STORE_NAME).openCursor(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+    const names: Array<{sourceKey: string; name: string}> = [];
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      const item = cursor.value as StoredImage;
+      names.push({sourceKey: item.sourceKey, name: item.displayName ?? item.name});
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve(names);
+    tx.onabort = () => reject(tx.error ?? new Error('failed to list environments'));
+  });
+}
+
 /** sourceKey が prefix で始まる全レコードを取得する。 */
 export async function getAllByPrefix(prefix: string): Promise<StoredImage[]> {
   const db = await openDb();

@@ -103,8 +103,34 @@ export class KguiHostStatus {
     }
   }
 
+  // KG32DRV1 samples Shift when the guest reads Ctrl+K, not at key down.
+  // Hold it until that read, or the shell can interpret the next key as a search.
+  async openKuma(shift: (down: boolean) => void, press: () => Promise<void>) {
+    if (!this.gesture()) throw new Error('KGUI32 が起動していません');
+    const { address, cookie } = this;
+    const read = () => {
+      const view = dataView(this.memory.read(address, size));
+      if (identify(view, 0, address) !== cookie) throw new Error('ゲストが切り替わりました');
+      return { events: view.getUint32(48, true), key: view.getUint32(144, true) };
+    };
+    const before = read();
+    shift(true);
+    try {
+      await press();
+      const end = performance.now() + 3000;
+      do {
+        const current = read();
+        if (current.key === 11 && current.events !== before.events) return;
+        await new Promise(resolve => setTimeout(resolve, 16));
+      } while (performance.now() < end);
+      throw new Error('Kuma メニューから応答がありません');
+    } finally {
+      shift(false);
+    }
+  }
+
   // Resolve again on each explicit exchange. Never cache arena addresses across resets.
-  exchange(text?: string): string {
+  private sharedPage(link: boolean) {
     if (!this.gesture()) throw new Error('KGUI32 が起動していません');
     const owner = dataView(this.memory.read(this.address, size)).getUint32(16, true) * 16;
     const block = this.memory.read(owner, Math.min(65536, end - owner));
@@ -126,6 +152,33 @@ export class KguiHostStatus {
     const address = arena + pages * 4096;
     if ((pages !== 2 && pages !== 4) || length > 1024 || arena < start || address + 4096 > end ||
         (arena < owner + block.length && address + 4096 > owner)) throw new Error('共有領域が不正です');
+    if (link && (offset + 100 > block.length || view.getUint32(offset + 96, true) !== 0x314c464b)) {
+      throw new Error('ファイル転送対応の KGUI32 が必要です');
+    }
+    return { address, length, lengthAddress: owner + offset + 92 };
+  }
+
+  fileChannel() {
+    const { address } = this.sharedPage(true);
+    const cookie = this.cookie;
+    const validate = () => {
+      if (this.sharedPage(true).address !== address || this.cookie !== cookie) throw new Error('ゲストが切り替わりました');
+    };
+    return {
+      send: (packet: Uint8Array) => {
+        if (packet.length !== 1024) throw new Error('転送サイズが不正です');
+        validate();
+        this.memory.write(address + 1024, packet);
+      },
+      receive: () => {
+        validate();
+        return this.memory.read(address + 2048, 1024);
+      },
+    };
+  }
+
+  exchange(text?: string): string {
+    const { address, length, lengthAddress } = this.sharedPage(false);
     const decode = (data: Uint8Array) => new TextDecoder('shift_jis', { fatal: true }).decode(data);
     if (text === undefined) return decode(this.memory.read(address, length));
     const normalized = text.replace(/\r\n?/g, '\n');
@@ -135,7 +188,7 @@ export class KguiHostStatus {
     if (skipped.length || decode(payload) !== normalized) throw new Error('Shift-JIS で表現できない文字があります');
     if (payload.length > 1024) throw new Error('Shift-JIS で 1024 バイトを超えています');
     this.memory.write(address, payload);
-    this.memory.write(owner + offset + 92, Uint8Array.of(payload.length, payload.length >> 8, 0, 0));
+    this.memory.write(lengthAddress, Uint8Array.of(payload.length, payload.length >> 8, 0, 0));
     return normalized;
   }
 
@@ -167,6 +220,10 @@ export class KguiHostStatus {
 }
 
 const kguiStatus = new KguiHostStatus({ read: coreReadMemory, write: coreWriteMemory });
+export function openKuma(shift: (down: boolean) => void, press: () => Promise<void>) {
+  return kguiStatus.openKuma(shift, press);
+}
+export function kguiFileChannel() { return kguiStatus.fileChannel(); }
 export function exchangeKguiText(text?: string): string { return kguiStatus.exchange(text); }
 export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }
 export function syncKguiHostStatus(now: number): void {
