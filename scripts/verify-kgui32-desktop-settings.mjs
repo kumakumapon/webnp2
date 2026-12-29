@@ -108,17 +108,41 @@ async function copyTo(name) {
   await h.key('ENTER');
 }
 
+function wallpaper() {
+  // Bottom-up BMP with two distinct rows and two bytes of padding per row.
+  const bmp = Buffer.alloc(70);
+  bmp.write('BM');
+  for (const [offset,value] of [[2,70],[10,54],[14,40],[18,2],[22,2],[34,16]]) bmp.writeUInt32LE(value,offset);
+  bmp.writeUInt16LE(1,26); bmp.writeUInt16LE(24,28);
+  bmp[56]=bmp[59]=255;
+  bmp[62]=bmp[65]=255;
+  return bmp;
+}
+async function redWallpaper() {
+  const {gui} = await h.inspect();
+  const result = await h.page().waitForFunction(({x,y}) => {
+    const c=document.createElement('canvas');
+    const ctx=c.getContext('2d');
+    ctx.drawImage(document.querySelector('#canvas'),x,y,1,1,0,0,1,1);
+    const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+    return r>210 && g<25 && b<25;
+  }, {x:gui.width-4,y:gui.height-37}, {timeout:20000});
+  await result.dispose();
+}
 async function sessionRoundTrip(original) {
-  let vector = await h.bootHdd(original);
+  const source = withHddFile(original,'WALL.BMP',wallpaper());
+  let vector = await h.bootHdd(source);
   await launch('settings','KGSET.EXE');
   await tapControl(522);
   await tapControl(529);
+  await tapControl(539);
   for (const label of ['Files','Editor','Clock','Calendar','Images','Last session']) {
     await tapControl(535);
     await retained(0,'Start: '+label);
   }
   await tapControl(526);
   await h.until(s => !s.canvases[0]?.controls.includes(526),'Session preference applied');
+  await redWallpaper(); // wait for the desktop to finish applying before the next tap
   await tapControl(536);
   await tapControl(527);
   await tapControl(519);
@@ -132,7 +156,9 @@ async function sessionRoundTrip(original) {
   await launch('clock','KGCLOCK.EXE',1);
   await h.exit(vector);
   const saved = await h.disk('hdd');
-  const {files: work} = assertHddProtected(original,saved);
+  const {files: work} = assertHddProtected(source,saved);
+  assert.deepEqual(work.get('WORK/WALL.BMP'),wallpaper());
+  assert.equal(work.get('WORK/KGUIPREF.DAT').readUInt32LE(24),3);
   assert.equal(work.get('WORK/KGUILAY.DAT').readUInt32LE(4),2);
   assert.equal(work.get('WORK/KGUIPREF.DAT').readUInt32LE(44),6);
   await h.closeContext();
@@ -145,6 +171,8 @@ async function sessionRoundTrip(original) {
   const f = restored.resources.usage.findIndex(u => u.program === 'KGFILES.EXE');
   const c = 1-f;
   await h.until(s => s.layers.primary[f].hidden === 2 && !s.layers.primary[c].hidden,'D4 restored with Clock');
+  await redWallpaper();
+  h.pass('Custom BMP pixels and wallpaper preference survive a cold boot');
   const restoreMs = Date.now()-started;
   const ready = await meter(restored.gui);
   await h.page().setViewportSize({width:844,height:390});
@@ -158,6 +186,42 @@ async function sessionRoundTrip(original) {
   await h.exit(vector);
   await h.unchangedFd();
   h.pass('Last session restores the active workspace, both applications and tiled geometry after a cold HDD boot');
+  await h.closeContext();
+  // Start another detached volume with the same preference but no wallpaper.
+  // Two instances of one program must not share a placement or last path.
+  let docs=withHddFile(original,'KGUIPREF.DAT',work.get('WORK/KGUIPREF.DAT'));
+  docs=withHddFile(docs,'FIRST.TXT',Buffer.from('first page'));
+  docs=withHddFile(docs,'SECOND.TXT',Buffer.from('second page'));
+  vector=await h.bootHdd(docs);
+  await launch('editor','KGEDIT.EXE');
+  await h.open(0,'FIRST.TXT');
+  await h.chord('GRPH','LEFT');
+  const left=await h.until(s=>s.editors[0]?.hash===fnv('first page')&&s.layers.primary[0].bounds.w===(width-24)/2,'First document on D1');
+  await tap(270,height-16);
+  await h.until(s=>s.layers.primary[0].hidden===2,'D3 hides first document');
+  await launch('editor','KGEDIT.EXE',1);
+  await h.open(1,'SECOND.TXT');
+  await h.chord('GRPH','RIGHT');
+  const right=await h.until(s=>s.editors[1]?.hash===fnv('second page')&&s.layers.primary[1].bounds.x>width/3,'Second document on D3');
+  await h.exit(vector);
+  const snapshot=await h.disk('hdd');
+  const workDocs=assertHddProtected(docs,snapshot).files;
+  const session=workDocs.get('WORK/KGUILAY.DAT');
+  assert.equal(session.toString('ascii',624,628),'KLS1');
+  assert.equal(session.readUInt32LE(628),2);
+  await h.closeContext();
+  vector=await h.bootHdd(snapshot);
+  const reopened=await h.until(s=>['first page','second page'].every(t=>s.editors.some(e=>e?.hash===fnv(t)&&!e.dirty)),'Both saved Editor documents restored');
+  const a=reopened.editors.findIndex(e=>e?.hash===fnv('first page')), b=1-a;
+  await h.until(s=>s.layers.primary[a].hidden===2&&!s.layers.primary[b].hidden,'D3 restores second document');
+  assert.deepEqual(reopened.layers.primary[b].bounds,right.layers.primary[1].bounds);
+  await tap(230,height-16);
+  const first=await h.until(s=>!s.layers.primary[a].hidden&&s.layers.primary[b].hidden===2,'D1 restores first document');
+  assert.deepEqual(first.layers.primary[a].bounds,left.layers.primary[0].bounds);
+  await h.exit(vector);
+  const roundtrip=assertHddProtected(snapshot,await h.disk('hdd'));
+  for(const name of ['FIRST.TXT','SECOND.TXT'])assert.deepEqual(roundtrip.files.get('WORK/'+name),workDocs.get('WORK/'+name));
+  h.pass('Independent Editor windows recover paths, contents and tiles without modifying documents');
   return {restoreMs,ready,switchedPerf};
 }
 
@@ -199,8 +263,8 @@ try {
   await tapControl(522);
   await tapControl(529);
   const radio = id => h.until(s => {
-    const group = s.canvases[0]?.buttons.filter(b => [530,537,538].includes(b.id)) ?? [];
-    return group.length === 3 && group.every(b => (b.color & ~4) === 0x2768d8 + Number(b.id === id));
+    const group = s.canvases[0]?.buttons.filter(b => [530,537,538,539].includes(b.id)) ?? [];
+    return group.length === 4 && group.every(b => (b.color & ~4) === 0x2768d8 + Number(b.id === id));
   }, 'Exclusive wallpaper selection ' + id);
   await radio(530);
   await tapControl(537);

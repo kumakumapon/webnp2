@@ -134,11 +134,52 @@ async function shell() {
   const switchMenu = await menuCaption(beforeSwitch);
   await tap(100, 246);
   await menuCaption(switchMenu);
-  await tap(100, 144);
+  // The cursor and pressed menu row may change before the switcher is
+  // presented. Require its wide header and two distinct rendered samples.
+  await h.page().waitForFunction(() => {
+    const c=document.createElement('canvas');
+    c.width=600;
+    const ctx=c.getContext('2d');
+    ctx.drawImage(document.querySelector('#canvas'),0,35,600,1,0,0,600,1);
+    const header=ctx.getImageData(0,0,600,1).data;
+    if(header[42]<150 || header[40]>=header[42] ||
+       ![0,1,2].every(i=>header[40+i]===header[2160+i]))return false;
+    function thumbnail(x) {
+      ctx.drawImage(document.querySelector('#canvas'),x,100,160,82,0,0,160,82);
+      return new Uint32Array(ctx.getImageData(0,0,160,82).data.buffer);
+    }
+    const first=thumbnail(29),second=thumbnail(219);
+    return new Set(first).size>4 && new Set(second).size>4 && first.some((v,i)=>v!==second[i]);
+  }, null, {timeout:20000});
+  await h.page().screenshot({path:join(output,'window-switcher.png')});
+  await tap(298, 144);
   await h.guiUntil(app => app.active === 3, 'Landscape touch selected Clock');
+  const clock=await windowRect(1);
+  const {gui: screen}=await h.inspect();
+  await tap(clock.x+clock.w-39,clock.y+15);
+  await h.until(s=>s.layers.primary[1].hidden===1,'Clock minimized in tray');
+  await tap(120,screen.height-16);
+  await h.until(s=>!s.layers.primary[1].hidden&&s.gui.app.active===3,'Clock restored from tray');
   await h.chord('GRPH', 'TAB');
   await h.guiUntil(app => app.active === 2, 'Calculator refocused');
   const position = await windowRect(0);
+  const beforeLayout=await menuCaption();
+  await touchDrag(screen,{x:position.x+150,y:position.y+14});
+  const layoutHeader=await menuCaption(beforeLayout);
+  await tap(220,86); // Maximize from the desktop placement menu.
+  await h.until(s=>s.layers.primary[0].bounds.w===screen.width-16,'Title long press maximizes via placement menu');
+  const dock=h.page().locator('#kg-tools');
+  await dock.getByRole('button',{name:'Kuma',exact:true}).tap();
+  await dock.getByRole('button',{name:'窓の配置',exact:true}).tap();
+  await h.page().waitForFunction(expected=>{
+    const c=document.createElement('canvas');
+    c.width=128;c.height=16;
+    c.getContext('2d').drawImage(document.querySelector('#canvas'),16,39,128,16,0,0,128,16);
+    return c.toDataURL()===expected;
+  },layoutHeader,{timeout:20000});
+  await tap(92,86);
+  await windowRect(0,position);
+  h.pass('Task tray, live window thumbnails, long press and touch placement restore');
   await h.point(position.x + 160, position.y + 14);
   await h.button(1);
   await h.point(position.x + 204, position.y + 38);
@@ -272,7 +313,7 @@ async function touchDrag(gui, start, end) {
   try {
     await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[map(start)]});
     await h.page().waitForTimeout(610);
-    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[map(end)]});
+    if(end)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[map(end)]});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   } finally {await cdp.detach();}
 }
