@@ -58,6 +58,27 @@ describe('KGUI32 host status mailbox', () => {
     expect(driver.getUint8(255)).toBe(66);
   });
 
+  it('keeps Shift down until Ctrl+K is consumed and releases it across failures', async () => {
+    const { install, status } = guest();
+    const driver = install(0x30200, 42);
+    driver.setUint8(254, 128);
+    status.sync(false, 0);
+    const events: boolean[] = [];
+    const shift = (down: boolean) => { events.push(down); };
+    const pending = status.openKuma(shift, async () => {
+      driver.setUint32(48, 1, true);
+    });
+    await Promise.resolve();
+    expect(events).toEqual([true]);
+    driver.setUint32(144, 11, true);
+    await pending;
+    expect(events).toEqual([true, false]);
+    await expect(status.openKuma(shift, async () => {
+      driver.setUint32(20, 43, true);
+    })).rejects.toThrow('切り替わりました');
+    expect(events).toEqual([true, false, true, false]);
+  });
+
   it('ignores old, stopped and ambiguous records and follows a new session', () => {
     const g = guest(), old = 0x30000, next = 0x50000, other = 0x70000;
     g.install(old, 20, false);

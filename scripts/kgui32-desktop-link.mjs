@@ -16,12 +16,20 @@ export async function verifyDesktopLink(h, tap) {
   const data = Buffer.from(Array.from({length:4033}, (_,i) => i * 17 + 3));
   const name = 'BRIDGE.BIN';
   async function link(bytes, allow, expected) {
+    const generation=(await h.inspect()).cpu.views[0].generation;
     if (bytes) await transfer.locator('input[type=file]').setInputFiles({name,mimeType:'application/octet-stream',buffer:bytes});
     await transfer.getByText(bytes?'Work へ送る':'Work から受取',{exact:true}).tap();
-    await h.until(s=>s.canvases[0]?.buttons.some(b=>b.id===690),'Guest approval '+expected);
-    await h.control(0,allow?690:691);
+    // Retained canvas data can outlive a closed process. Only approve a fresh
+    // Files window for this direction, after it has acquired focus.
+    const prompt = bytes ? 'New file in Work' : 'Share from Work';
+    await h.until(s=>s.cpu.views[0].generation>generation && s.cpu.views[0].state &&
+      s.gui.app.active===2 && s.bridge.tokens[0] && s.bridge.generation[0]===s.cpu.views[0].generation &&
+      s.canvases[0]?.texts.includes(prompt) && s.canvases[0].buttons.some(b=>b.id===690),
+      'Guest approval '+expected);
+    if (!bytes && allow) await h.key('ENTER');
+    else await h.control(0,allow?690:691);
     await status.filter({hasText:expected}).waitFor({timeout:30000});
-    await h.until(s=>!s.cpu.views[0].state,'Transfer service released');
+    await h.until(s=>!s.cpu.views[0].state && !s.bridge.tokens[0],'Transfer service released');
   }
   await dock.getByText('Kuma',{exact:true}).tap();
   await transfer.locator('summary').tap();

@@ -103,6 +103,32 @@ export class KguiHostStatus {
     }
   }
 
+  // KG32DRV1 samples Shift when the guest reads Ctrl+K, not at key down.
+  // Hold it until that read, or the shell can interpret the next key as a search.
+  async openKuma(shift: (down: boolean) => void, press: () => Promise<void>) {
+    if (!this.gesture()) throw new Error('KGUI32 が起動していません');
+    const { address, cookie } = this;
+    const read = () => {
+      const view = dataView(this.memory.read(address, size));
+      if (identify(view, 0, address) !== cookie) throw new Error('ゲストが切り替わりました');
+      return { events: view.getUint32(48, true), key: view.getUint32(144, true) };
+    };
+    const before = read();
+    shift(true);
+    try {
+      await press();
+      const end = performance.now() + 3000;
+      do {
+        const current = read();
+        if (current.key === 11 && current.events !== before.events) return;
+        await new Promise(resolve => setTimeout(resolve, 16));
+      } while (performance.now() < end);
+      throw new Error('Kuma メニューから応答がありません');
+    } finally {
+      shift(false);
+    }
+  }
+
   // Resolve again on each explicit exchange. Never cache arena addresses across resets.
   private sharedPage(link: boolean) {
     if (!this.gesture()) throw new Error('KGUI32 が起動していません');
@@ -194,6 +220,9 @@ export class KguiHostStatus {
 }
 
 const kguiStatus = new KguiHostStatus({ read: coreReadMemory, write: coreWriteMemory });
+export function openKuma(shift: (down: boolean) => void, press: () => Promise<void>) {
+  return kguiStatus.openKuma(shift, press);
+}
 export function kguiFileChannel() { return kguiStatus.fileChannel(); }
 export function exchangeKguiText(text?: string): string { return kguiStatus.exchange(text); }
 export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }

@@ -1,7 +1,8 @@
 import { openKguiEnvironments } from './kgui-environments.ts';
 import { addKguiSnapshots } from './kgui-snapshots.ts';
 import { exchangeWorkFile, workFileName } from '../core/kgui-file.ts';
-import { exchangeKguiText, kguiGesture, kguiFileChannel } from '../core/kgui-host-status.ts';
+import { NAMED_KEYS } from '../api/keymap.ts';
+import { exchangeKguiText, kguiGesture, kguiFileChannel, openKuma } from '../core/kgui-host-status.ts';
 import { stageKguiPackage } from '../api/kgui-package.ts';
 import type { WebNP2 } from '../api/webnp2.ts';
 
@@ -63,7 +64,7 @@ export function createKguiTools(np2: WebNP2, canvas: HTMLCanvasElement) {
     }
     busy = true;
     try {
-      if (menu) await np2.sendKeys('CTRL+SHIFT+K');
+      if (menu) await openKuma(down => np2.sendKey(NAMED_KEYS.SHIFT, down), () => np2.sendKeys('CTRL+K'));
       if (key && kguiGesture()) await np2.sendKeys(key);
       else if (required) throw new Error('KGUI32 が終了しました');
       if (!required) status.value = '';
