@@ -591,7 +591,7 @@ async function pairedDrives() {
 
 try {
   const disk = await readFile(new URL('../public/kgui32/' + h.manifest.standalone_hdd.image, import.meta.url));
-  const content = Buffer.from(Array.from({ length: 9001 }, (_, i) => (i * 17 + 3) & 255));
+  const content = Buffer.from(Array.from({ length: 131073 }, (_, i) => (i * 17 + 3) & 255));
   const fixture = withHddFile(disk, 'SOURCE.BIN', content);
   let vector = await h.bootHdd(fixture);
   const moved = await shell();

@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 396);
+    const state = desktop(0x800000 + firstWritable * 4096, 412);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -100,12 +100,30 @@ async function inspect() {
     if (get(state, 348) !== 0x3142474b) return null;
     const background = { full: get(state, 352), reused: get(state, 356), inactive: get(state, 360), suppressed: get(state, 364) };
     if (get(state, 368) !== 0x3143504b) return null;
+    if (get(state, 396) !== 0x3145474b) return null;
     const pressureStats = {
+      compactViews: get(state, 400), compactBackground: get(state, 404),
+      framePages: get(state, 408), conventionalSavedKiB: get(state, 408)*3,
       cacheBytes: get(state, 304), hits: get(state, 308), builds: get(state, 312), evictions: get(state, 316),
       budget: get(state, 372), hiddenPages: get(state, 376), allocationMisses: get(state, 380),
       extentGapKiB: get(state, 384), samples: get(state, 388), automatic: get(state, 392),
       heapPages: gui.cpu.heapPages, allocations: gui.cpu.allocations, frees: gui.cpu.frees,
     };
+    // Verify the real DOS allocations independently of the desktop counters.
+    for (let at = manager.indexOf('KGCLNT01'); at >= 0; at = manager.indexOf('KGCLNT01',at+1)) {
+      if (dword(manager,at+12)!==84 || dword(manager,at+16)!==gui.owner || !dword(manager,at+32)) continue;
+      const base = dword(manager,at+88);
+      const rows = dword(manager,at+20)*16 + base*4096 + 3072 - 0x10000;
+      pressureStats.frames = [];
+      for (let i = base; i < directory.capacity; i++) {
+        const address = word(manager,rows+4*i+2)*4096;
+        if (!address) continue;
+        const seg = word(manager,rows+4*i)+192;
+        const mcb = read((seg-1)*16,16);
+        pressureStats.frames.push({slot:i, address, paragraphs:word(mcb,3), mapped:!!desktop(address,4096)});
+      }
+      break;
+    }
     for (let at = manager.indexOf('KGPERF01'); at >= 0; at = manager.indexOf('KGPERF01', at + 1)) {
       if (dword(manager, at+16) !== gui.owner || dword(manager, at+20) !== gui.cookie ||
           dword(manager, at+12) !== 68 || dword(manager, at+28) !== 1) continue;
@@ -295,6 +313,20 @@ async function verify(memory) {
   }
   await until(s => eight.slots.every((old, i) => s.slots[i].generation === old.generation && s.slots[i].runs > old.runs), 'All eight continue to run');
   assert.ok(eight.background.full > 0);
+  // The 32 MiB run reuses the two conventional slots previously grown for DOS.
+  const expanded = memory === 16 ? 6 : 2;
+  assert.ok(eight.pressureStats.framePages >= expanded);
+  const pages=eight.pressureStats.frames;
+  assert.equal(pages.length,eight.pressureStats.framePages);
+  assert.equal(new Set(pages.map(p=>p.address)).size,pages.length);
+  for(const page of pages) {
+    assert.equal(page.paragraphs,64,'DOS client allocation is 1024 bytes');
+    assert(page.mapped,'Retained frame is in mapped desktop memory');
+  }
+  const observed = await until(s => s.pressureStats.compactBackground > eight.pressureStats.compactBackground,
+    'Only retrieve GUI metadata for registered background owners');
+  assert(observed.pressureStats.compactViews >= observed.pressureStats.compactBackground);
+  h.pass('Compact GUI snapshots and XMS frames save '+eight.pressureStats.conventionalSavedKiB+' KiB of DOS memory');
   await until(s => s.background.reused > eight.background.reused && s.background.inactive > eight.background.inactive,
     'Reuse unchanged snapshots for background windows');
   await h.shot(`eight-gui-apps-${memory}.png`);
@@ -398,6 +430,7 @@ async function verify(memory) {
           s.pressureStats.automatic > current.pressureStats.automatic,
           'Idle GUI owner returns conventional client pages without Free RAM');
         verifyPressure(idle);
+        assert.equal(idle.pressureStats.framePages, current.pressureStats.framePages-1);
         assert(idle.slots.every(registered));
       }
       await tap(current.gui, 200, 14);
@@ -418,6 +451,7 @@ async function verify(memory) {
       const next = await until(s => registered(s.slots[tail]) && s.slots[tail].generation !== current.slots[tail].generation,
         'Reopen Files after pressure, cycle ' + (cycle + 1));
       assert.equal(next.result, 0);
+      assert.equal(next.pressureStats.framePages, current.pressureStats.framePages);
       assert.equal(next.directory.entries, pressure.directory.entries);
       assert.equal(next.slots[tail].program, 'KGFILES.EXE');
       assert.notEqual(next.slots[tail].client.token, current.slots[tail].client.token);
