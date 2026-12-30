@@ -41,7 +41,7 @@ export async function inspectLayers(page, gui) {
       }
       return new DataView(view.buffer);
     }
-    const state = memory(0x800000 + first * 4096, 328);
+    const state = memory(0x800000 + first * 4096, 396);
     const u = (v, at) => v.getUint32(at, true);
     if (!state || u(state, 0) !== 0x3147554b || u(state, 276) !== 0x3257474b ||
       u(state, 284) !== 112 || u(state, 288) < 2 || u(state, 288) > 128 || u(state, 300) !== 0x3143474b) return null;
@@ -96,7 +96,12 @@ export async function inspectLayers(page, gui) {
       });
     }
     const counters = ['bytes', 'hits', 'builds', 'evictions', 'cursor', 'paint'];
-    return { primary, windows, capacity, focus: u(state, 296), cache: Object.fromEntries(counters.map((k, i) => [k, u(state, 304 + i * 4)])) };
+    const cache = Object.fromEntries(counters.map((k, i) => [k, u(state, 304 + i * 4)]));
+    if (u(state, 368) === 0x3143504b) {
+      cache.budget = u(state, 372);
+      cache.hiddenPages = u(state, 376);
+    }
+    return { primary, windows, capacity, focus: u(state, 296), cache };
   }, { runtime: gui.runtime, pd: gui.cpu.pd });
 }
 

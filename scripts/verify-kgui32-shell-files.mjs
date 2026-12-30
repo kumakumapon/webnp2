@@ -112,6 +112,26 @@ async function disabledContrast(origin, button) {
 
 const menuCaption = previous => renderedCrop(16, 39, 128, 16, previous);
 
+// A changed caption alone can be the previous focus repaint. Wait for the
+// complementary left/right placement glyphs before comparing the title.
+async function placementMenu(expected = null) {
+  const handle = await h.page().waitForFunction(expected => {
+    const c=document.createElement('canvas');
+    c.width=200;c.height=144;
+    const ctx=c.getContext('2d');
+    ctx.drawImage(document.querySelector('#canvas'),0,0);
+    const row=ctx.getImageData(0,135,200,1).data;
+    const blue=x=>row[x*4+2]>row[x*4]+60;
+    if(!blue(29)||blue(41)||blue(179)||!blue(191))return false;
+    const title=ctx.getImageData(16,39,112,16);
+    c.width=112;c.height=16;
+    ctx.putImageData(title,0,0);
+    const frame=c.toDataURL();
+    return (!expected||expected===frame)&&frame;
+  },expected,{timeout:20000});
+  try{return await handle.jsonValue();}finally{await handle.dispose();}
+}
+
 async function shell() {
   const desktop = await menuCaption();
   await tap(45, 16);
@@ -163,20 +183,14 @@ async function shell() {
   await h.chord('GRPH', 'TAB');
   await h.guiUntil(app => app.active === 2, 'Calculator refocused');
   const position = await windowRect(0);
-  const beforeLayout=await menuCaption();
   await touchDrag(screen,{x:position.x+150,y:position.y+14});
-  const layoutHeader=await menuCaption(beforeLayout);
+  const layoutHeader=await placementMenu();
   await tap(220,86); // Maximize from the desktop placement menu.
   await h.until(s=>s.layers.primary[0].bounds.w===screen.width-16,'Title long press maximizes via placement menu');
   const dock=h.page().locator('#kg-tools');
   await dock.getByRole('button',{name:'Kuma',exact:true}).tap();
   await dock.getByRole('button',{name:'窓の配置',exact:true}).tap();
-  await h.page().waitForFunction(expected=>{
-    const c=document.createElement('canvas');
-    c.width=128;c.height=16;
-    c.getContext('2d').drawImage(document.querySelector('#canvas'),16,39,128,16,0,0,128,16);
-    return c.toDataURL()===expected;
-  },layoutHeader,{timeout:20000});
+  await placementMenu(layoutHeader);
   await tap(92,86);
   await windowRect(0,position);
   h.pass('Task tray, live window thumbnails, long press and touch placement restore');

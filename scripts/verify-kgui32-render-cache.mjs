@@ -54,7 +54,33 @@ try{
   }
   assert(movement.every(sample=>sample.paint>0&&sample.pixels>0));
   assert(keyboard.every(sample=>sample.paint>0&&sample.input>0));
-  await writeFile(join(output,'performance.json'),JSON.stringify({video,mode,kib,movement,keyboard},null,2)+'\n');
+  const cycles=[];
+  if(mode!=='baseline'){
+    await h.key('CTRL+K');await h.type('calculator');await h.key('ENTER');
+    // CPU and XMS snapshots are read separately. Wait for both to reflect the allocation.
+    const allocated=s=>s.layers?.cache.bytes>0 && s.gui.cpu.heapPages*4096>=s.layers.cache.bytes;
+    let shown=await h.until(s=>allocated(s) && s.resources.usage[0]?.program==='KGCALC.EXE',
+      'Calculator raster allocated');
+    const token=shown.bridge.tokens[0];
+    assert(token);
+    for(let i=0;i<3;i++){
+      const prior=shown.layers.cache;
+      await h.click(290,gui.height-16);
+      const idle=await h.until(s=>s.layers?.primary[0]?.hidden===2 && s.layers.cache.bytes===0 &&
+        s.layers.cache.hiddenPages>prior.hiddenPages && s.gui.cpu.heapPages<shown.gui.cpu.heapPages,'Hidden raster pages released');
+      assert.equal(idle.bridge.tokens[0],token);
+      assert(idle.gui.cpu.heapPages<shown.gui.cpu.heapPages);
+      await h.click(230,gui.height-16);
+      shown=await h.until(s=>s.layers?.primary[0]?.hidden===0 && allocated(s) &&
+        s.layers.cache.builds>prior.builds,'Rebuild from retained commands');
+      assert.equal(shown.bridge.tokens[0],token);
+      assert(shown.layers.cache.bytes<=shown.layers.cache.budget);
+      cycles.push({visible:shown.gui.cpu.heapPages,hidden:idle.gui.cpu.heapPages,cache:shown.layers.cache});
+    }
+    assert.equal(new Set(cycles.map(c=>c.visible)).size,1);
+    h.pass('Workspace switches return and rebuild raster pages without leaking desktop heap');
+  }
+  await writeFile(join(output,'performance.json'),JSON.stringify({video,mode,kib,movement,keyboard,cycles},null,2)+'\n');
   await h.exit(vector);
   await h.unchangedFd();
   h.pass('Native desktop memory, actual window movement and input-to-present measurements');

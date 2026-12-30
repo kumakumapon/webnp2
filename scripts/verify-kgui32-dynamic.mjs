@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 368);
+    const state = desktop(0x800000 + firstWritable * 4096, 396);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -99,8 +99,33 @@ async function inspect() {
     const ram = { free: get(state, 332), largest: get(state, 336), dos: get(state, 340), estimate: get(state, 344) };
     if (get(state, 348) !== 0x3142474b) return null;
     const background = { full: get(state, 352), reused: get(state, 356), inactive: get(state, 360), suppressed: get(state, 364) };
-    return { gui, count, directory, windows, slots, ram, background, result: state.getInt32(272, true) };
+    if (get(state, 368) !== 0x3143504b) return null;
+    const pressureStats = {
+      cacheBytes: get(state, 304), hits: get(state, 308), builds: get(state, 312), evictions: get(state, 316),
+      budget: get(state, 372), hiddenPages: get(state, 376), allocationMisses: get(state, 380),
+      extentGapKiB: get(state, 384), samples: get(state, 388), automatic: get(state, 392),
+      heapPages: gui.cpu.heapPages, allocations: gui.cpu.allocations, frees: gui.cpu.frees,
+    };
+    for (let at = manager.indexOf('KGPERF01'); at >= 0; at = manager.indexOf('KGPERF01', at + 1)) {
+      if (dword(manager, at+16) !== gui.owner || dword(manager, at+20) !== gui.cookie ||
+          dword(manager, at+12) !== 68 || dword(manager, at+28) !== 1) continue;
+      pressureStats.timing = { hz: dword(manager, at+24), startup: dword(manager, at+32),
+        frames: dword(manager, at+36), maxPaint: dword(manager, at+44),
+        inputs: dword(manager, at+56), maxInput: dword(manager, at+64) };
+      break;
+    }
+    return { gui, count, directory, windows, slots, ram, background, pressureStats, result: state.getInt32(272, true) };
   }, gui);
+}
+
+function verifyPressure({pressureStats:p, ram}) {
+  assert.equal(p.timing?.hz, 307200);
+  assert(p.timing.frames > 0 && p.timing.inputs > 0 && p.samples > 0);
+  assert.equal(p.extentGapKiB, ram.free-ram.largest);
+  assert([0,192*1024,448*1024].includes(p.budget));
+  assert(p.cacheBytes <= p.budget);
+  if (ram.largest < 1024) assert.equal(p.budget, 0);
+  if (ram.largest >= 2304) assert.equal(p.budget, 448*1024);
 }
 
 let last;
@@ -278,6 +303,7 @@ async function verify(memory) {
   await tap(eight.gui,200,14);
   await tap(eight.gui,260,75);
   const sampled = await until(s => s.ram.free < empty.ram.free && s.ram.dos < empty.ram.dos, 'Task manager memory sample');
+  verifyPressure(sampled);
   assert.ok(sampled.ram.free <= memory * 1024 && sampled.ram.largest <= sampled.ram.free);
   assert.ok(sampled.ram.dos <= 640 && sampled.ram.estimate <= empty.directory.limit);
   if (memory === 32) assert.ok(sampled.ram.largest < sampled.ram.free, 'Separate XMS pools are not one contiguous block');
@@ -367,6 +393,13 @@ async function verify(memory) {
       await h.chord('GRPH', 'F4');
       await until(s => !s.slots[tail] || (!s.slots[tail].handle && !s.slots[tail].state && !s.slots[tail].window.open),
         'Close Files and release its XMS handle');
+      if (!cycle) {
+        const idle = await until(s => s.directory.capacity === tail &&
+          s.pressureStats.automatic > current.pressureStats.automatic,
+          'Idle GUI owner returns conventional client pages without Free RAM');
+        verifyPressure(idle);
+        assert(idle.slots.every(registered));
+      }
       await tap(current.gui, 200, 14);
       await h.key('M');
       const trimmed = await until(s => s.directory.capacity === tail && s.ram.free > pressure.ram.free,
@@ -378,7 +411,8 @@ async function verify(memory) {
         assert.equal(trimmed.ram.largest, recovery[0].ram.largest, 'Largest free XMS block restored');
         assert.equal(trimmed.ram.dos, recovery[0].ram.dos, 'Largest free DOS block restored');
       }
-      recovery.push({ ram: trimmed.ram, generation: current.slots[tail].generation });
+      verifyPressure(trimmed);
+      recovery.push({ ram: trimmed.ram, pressureStats: trimmed.pressureStats, generation: current.slots[tail].generation });
       await h.key('ESC');
       await launch('files');
       const next = await until(s => registered(s.slots[tail]) && s.slots[tail].generation !== current.slots[tail].generation,
@@ -396,7 +430,7 @@ async function verify(memory) {
       }
       assert.equal(live.gui.app.error, 0);
       const sample = { cycle: cycle + 1, elapsedMs: Math.round(performance.now() - start),
-        released: trimmed.ram, generation: next.slots[tail].generation,
+        released: trimmed.ram, pressureStats: trimmed.pressureStats, generation: next.slots[tail].generation,
         heartbeat: live.gui.app.heartbeat, events: live.gui.app.events, background: live.background,
         runs: live.slots.map(slot => slot.runs) };
       await appendFile(log, JSON.stringify(sample) + '\n');
