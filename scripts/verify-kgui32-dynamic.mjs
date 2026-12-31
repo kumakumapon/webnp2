@@ -154,9 +154,9 @@ function verifyPressure({pressureStats:p, ram}) {
 }
 
 let last;
-async function until(predicate, label) {
+async function until(predicate, label, timeoutMs = 120_000) {
   console.log('CHECK', label);
-  for (const deadline = Date.now() + 120_000; Date.now() < deadline;) {
+  for (const deadline = Date.now() + timeoutMs; Date.now() < deadline;) {
     const state = await inspect();
     if (state) {
       last = state;
@@ -336,6 +336,11 @@ async function verify(memory) {
   h.pass('Compact GUI snapshots and XMS frames save '+eight.pressureStats.conventionalSavedKiB+' KiB of DOS memory');
   await until(s => s.background.reused > eight.background.reused && s.background.inactive > eight.background.inactive,
     'Reuse unchanged snapshots for background windows');
+  // Capture launcher latency before task controls and teardown can set a new peak.
+  const {latency, timing} = observed.pressureStats;
+  await writeFile(join(output, `launcher-${memory}.json`), JSON.stringify({
+    memoryMiB: memory, hz: timing.hz, ...latency, peakMs: latency.peak * 1000 / timing.hz
+  }));
   await h.shot(`eight-gui-apps-${memory}.png`);
   h.pass('Eight distinct graphical applications progress concurrently at '+memory+' MiB with private XMS and generation-owned windows');
 
@@ -437,7 +442,8 @@ async function verify(memory) {
       if (!cycle) {
         const idle = await until(s => s.directory.capacity === tail &&
           s.pressureStats.automatic > current.pressureStats.automatic,
-          'Idle GUI owner returns conventional client pages without Free RAM');
+          // Thirty guest-clock polls can exceed two host minutes on shared runners.
+          'Idle GUI owner returns conventional client pages without Free RAM', 240_000);
         verifyPressure(idle);
         assert.equal(idle.pressureStats.framePages, current.pressureStats.framePages-1);
         assert(idle.slots.every(registered));

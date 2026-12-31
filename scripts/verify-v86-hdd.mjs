@@ -10,6 +10,7 @@ const [base='http://127.0.0.1:4173/webnp2/',output='test-results/v86-hdd',video=
 assert(['hdd','isolation','fallback'].includes(suite));const h=await toolsHarness(base,output,video);assert.equal(h.manifest.v86_hdd_read_only,0);
 assert.equal(h.manifest.v86_work_create,1);
 assert.equal(h.manifest.v86_work_replace,1);
+assert.equal(h.manifest.v86_work_edit_kib,128);
 assert.equal(h.manifest.v86_clone_probe,1);
 const fd=inspectFat(h.fd),program=fd.files.get('VDOS.EXE');assert(program?.length);assert.equal(program.subarray(28,36).toString(),'K386APP1');
 const raw=Buffer.from(Array.from({length:70001},(_,i)=>i%251));
@@ -65,7 +66,7 @@ async function cloneWrite(){
  await h.focus(0);await h.key('Q');
  good(await ended(),0,8);
  await h.run(1,'HDDRUN.EXE RD');
- good(await ended(1),1,6);
+ good(await ended(1),1,15);
  await h.exit(vector);await h.unchangedFd();
  const original=inspectHdd(clone),saved=assertHddProtected(clone,await h.disk('hdd'));
  assert.deepEqual(saved.files.get('WORK/DOSNOTE.TXT'),Buffer.from('K386TEST'));
@@ -73,7 +74,7 @@ async function cloneWrite(){
  assert.equal(saved.files.size,original.files.size+2);
  for(const [name,data] of original.files)assert.deepEqual(saved.files.get(name),data,name);
  await h.closeContext();
- h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, reopen without overwrite');
+ h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, staged read/seek and rollback after invalid write');
 }
 async function standaloneSave(){
  const profile=h.manifest.standalone_hdd;
@@ -86,13 +87,17 @@ async function standaloneSave(){
  assert(rows(missing.cpu.views[0]).includes('File not found'));
  const updated=await command(0,'REPLACE A:\\WORK\\DOSLOG.TXT NEW','A:\\>');
  assert.equal(rows(updated.cpu.views[0]).at(-2),'Saved');
+ const patched=await command(0,'PATCH A:\\WORK\\DOSLOG.TXT 1 O','A:\\>');
+ assert.equal(rows(patched.cpu.views[0]).at(-2),'Saved');
+ const invalid=await command(0,'PATCH A:\\WORK\\DOSLOG.TXT 6 X','A:\\>');
+ assert.equal(rows(invalid.cpu.views[0]).at(-2),'Bad offset');
  await end();await h.exit(vector);
  const saved=assertHddProtected(original,await h.disk('hdd'));
- assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('NEW\r\n'));
+ assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('NOW\r\n'));
  for(const name of ['DOSMISS.TXT','DOSMISS.TMP','DOSLOG.TMP','DOSLOG.BAK'])
    assert(!saved.files.has('WORK/'+name));
  await h.closeContext();
- h.pass('Standalone A: SAVE then REPLACE publishes the shorter document, rejects missing files and removes TMP/BAK');
+ h.pass('Standalone A: SAVE, REPLACE and PATCH preserve untouched bytes, reject past EOF and missing files, and remove TMP/BAK');
 }
 async function fallback(){
  for(const foreign of [false,true]){
