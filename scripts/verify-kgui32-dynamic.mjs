@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 420);
+    const state = desktop(0x800000 + firstWritable * 4096, 452);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -102,6 +102,8 @@ async function inspect() {
     if (get(state, 368) !== 0x3143504b) return null;
     if (get(state, 396) !== 0x3145474b) return null;
     const pressureStats = {
+      latency: { peak: get(state,420), queue: get(state,424), work: get(state,428),
+        paint: get(state,432), source: get(state,436), launches: get(state,440), maxLaunch: get(state,444), searchMerges: get(state,448) },
       queueChecks: get(state, 412), paintYields: get(state, 416),
       compactViews: get(state, 400), compactBackground: get(state, 404),
       framePages: get(state, 408), conventionalSavedKiB: get(state, 408)*3,
@@ -139,6 +141,10 @@ async function inspect() {
 
 function verifyPressure({pressureStats:p, ram}) {
   assert.equal(p.timing?.hz, 307200);
+  const {peak, queue, work, paint, source, launches, maxLaunch} = p.latency;
+  assert(peak > 0 && source >= 1 && source <= 4);
+  assert.equal((queue + work + paint) & 0xffffff, peak, 'Peak input phases use the same 24-bit clock');
+  assert(launches >= 8 && maxLaunch > 0);
   assert(p.timing.frames > 0 && p.timing.inputs > 0 && p.samples > 0);
   assert.equal(p.extentGapKiB, ram.free-ram.largest);
   assert([0,192*1024,448*1024].includes(p.budget));
@@ -480,7 +486,11 @@ async function verify(memory) {
           cpuMs:slot.cpuTicks===0xffffffff ? null : milliseconds(ticks),
           usPerRun:slot.cpuTicks===0xffffffff ? null : Math.round(ticks * 1e6 / (hz * runs)) };
       });
+      const {queue, work, paint, source, maxLaunch, searchMerges} = live.pressureStats.latency;
       const sample = { cycle: cycle + 1, elapsedMs: Math.round(performance.now() - start),
+        inputPeak: { source: ['none','pointer','enter','menu','key'][source],
+          queueMs:milliseconds(queue), workMs:milliseconds(work), paintMs:milliseconds(paint) },
+        maxLaunchMs:milliseconds(maxLaunch), searchMerges,
         peers, startupMs:milliseconds(startup), maxPaintMs:milliseconds(maxPaint), maxInputMs:milliseconds(maxInput),
         released: trimmed.ram, pressureStats: trimmed.pressureStats, generation: next.slots[tail].generation,
         heartbeat: live.gui.app.heartbeat, events: live.gui.app.events, background: live.background,
