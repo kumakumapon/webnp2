@@ -56,7 +56,7 @@ describe('independent native PM32 GUI image',()=>{
   expect(manifest.files_workspace_browser).toBe(1);expect(manifest.files_editor_launch).toBe(1);expect(manifest.workspace_recovery_api).toBe(1);expect(manifest.keyboard_modifiers).toBe(1);expect(manifest.editor_tools).toEqual(['find','replace','shift-selection','lf-crlf','adaptive-viewport','recovery']);
   expect(manifest.text_encoding).toBe('shift-jis');expect(manifest.japanese_glyphs).toBe('pc98-cg-rom');expect(manifest.japanese_ime).toBe(true);
   const jp=fatReadFile(openDiskImage(image,manifest.image),'JPDEMO.TXT');expect(new TextDecoder('shift_jis').decode(jp)).toContain('日本語');expect(new TextDecoder('shift_jis').decode(jp)).toContain('ｶﾅ');
-  expect(manifest.v86_hdd_read_only).toBe(0);expect(manifest.v86_work_create).toBe(1);expect(manifest.v86_private_drives).toBe(1);
+  expect(manifest.v86_hdd_read_only).toBe(0);expect(manifest.v86_work_create).toBe(1);expect(manifest.v86_work_replace).toBe(1);expect(manifest.v86_private_drives).toBe(1);
   const vdos=fatReadFile(openDiskImage(image,manifest.image),'VDOS.EXE');expect(new TextDecoder().decode(vdos.slice(28,36))).toBe('K386APP1');
   expect(manifest.bitmap_sdk).toMatchObject({format:'rgb565',max_width:384,max_height:256,upload_chunk_bytes:3040,atomic_replace:true,owner_generation_checked:true,source_crop:true,canvas_clip:true,viewer:'KGIMAGE.EXE',disk_save:true,compact_elf_file_alignment:16});
   expect(manifest.window_menu).toMatchObject({version:1,activation:'titlebar-left-tap',right_click_required:false,paged:true,modal_commands_disabled:true,item_height:36});expect(manifest.window_menu.apps).toHaveLength(7);expect(manifest.window_menu.apps).toContain('KGCAL.EXE');

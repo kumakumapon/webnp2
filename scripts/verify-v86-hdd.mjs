@@ -9,6 +9,7 @@ import {withAppFile,probe} from './v86-hdd-fixtures.mjs';
 const [base='http://127.0.0.1:4173/webnp2/',output='test-results/v86-hdd',video='pegc',suite='hdd']=process.argv.slice(2);
 assert(['hdd','isolation','fallback'].includes(suite));const h=await toolsHarness(base,output,video);assert.equal(h.manifest.v86_hdd_read_only,0);
 assert.equal(h.manifest.v86_work_create,1);
+assert.equal(h.manifest.v86_work_replace,1);
 assert.equal(h.manifest.v86_clone_probe,1);
 const fd=inspectFat(h.fd),program=fd.files.get('VDOS.EXE');assert(program?.length);assert.equal(program.subarray(28,36).toString(),'K386APP1');
 const raw=Buffer.from(Array.from({length:70001},(_,i)=>i%251));
@@ -81,12 +82,17 @@ async function standaloneSave(){
  await shell();
  const result=await command(0,'SAVE A:\\WORK\\DOSLOG.TXT HELLO','A:\\>');
  assert(rows(result.cpu.views[0]).includes('Saved'));
+ const missing=await command(0,'REPLACE A:\\WORK\\DOSMISS.TXT NO','A:\\>');
+ assert(rows(missing.cpu.views[0]).includes('File not found'));
+ const updated=await command(0,'REPLACE A:\\WORK\\DOSLOG.TXT NEW','A:\\>');
+ assert.equal(rows(updated.cpu.views[0]).at(-2),'Saved');
  await end();await h.exit(vector);
  const saved=assertHddProtected(original,await h.disk('hdd'));
- assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('HELLO\r\n'));
- assert(!saved.files.has('WORK/DOSLOG.TMP'));
+ assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('NEW\r\n'));
+ for(const name of ['DOSMISS.TXT','DOSMISS.TMP','DOSLOG.TMP','DOSLOG.BAK'])
+   assert(!saved.files.has('WORK/'+name));
  await h.closeContext();
- h.pass('Standalone A: boot saves a new V86 Work document without a marker');
+ h.pass('Standalone A: SAVE then REPLACE publishes the shorter document, rejects missing files and removes TMP/BAK');
 }
 async function fallback(){
  for(const foreign of [false,true]){
