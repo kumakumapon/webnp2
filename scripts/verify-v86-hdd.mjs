@@ -11,6 +11,8 @@ assert(['hdd','isolation','fallback'].includes(suite));const h=await toolsHarnes
 assert.equal(h.manifest.v86_work_create,1);
 assert.equal(h.manifest.v86_work_replace,1);
 assert.equal(h.manifest.v86_work_edit_kib,128);
+assert.equal(h.manifest.v86_work_trash,1);
+assert.equal(h.manifest.v86_memory_moves,4096);
 assert.equal(h.manifest.v86_clone_probe,1);
 const fd=inspectFat(h.fd),program=fd.files.get('VDOS.EXE');assert(program?.length);assert.equal(program.subarray(28,36).toString(),'K386APP1');
 const raw=Buffer.from(Array.from({length:70001},(_,i)=>i%251));
@@ -66,15 +68,17 @@ async function cloneWrite(){
  await h.focus(0);await h.key('Q');
  good(await ended(),0,8);
  await h.run(1,'HDDRUN.EXE RD');
- good(await ended(1),1,15);
+ good(await ended(1),1,38);
  await h.exit(vector);await h.unchangedFd();
  const original=inspectHdd(clone),saved=assertHddProtected(clone,await h.disk('hdd'));
  assert.deepEqual(saved.files.get('WORK/DOSNOTE.TXT'),Buffer.from('K386TEST'));
  assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('TEST\r\n'));
- assert.equal(saved.files.size,original.files.size+2);
+ assert.deepEqual(saved.files.get('WORK/KTRASH/DOSMOVED.DAT'),Buffer.from('a'));
+ assert(!saved.files.has('WORK/DOSPROBE.CSV')&&!saved.files.has('WORK/DOSMOVED.DAT'));
+ assert.equal(saved.files.size,original.files.size+3);
  for(const [name,data] of original.files)assert.deepEqual(saved.files.get(name),data,name);
  await h.closeContext();
- h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, staged read/seek and rollback after invalid write');
+ h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, EMS/XMS, truncate, rename, trash, staged read/seek and rollback after invalid write');
 }
 async function standaloneSave(){
  const profile=h.manifest.standalone_hdd;
