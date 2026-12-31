@@ -7,7 +7,7 @@ FD起動（PEGC／Cirrus）は全アプリ入りのFDを使用します。
 HDD起動時のDOSドライブはA:です。システムとローダーはルート、6アプリはAPPS、
 文書はA:\WORKにあります。Editorの保存先情報はHDDとして表示されます。
 DOS Shellから `CD \APPS`、`TYPE A:\WORK\NOTE.TXT` などを使えます。
-V86のディスク操作は読み取り専用で、PM32 Editorの限定Work保存とは別の経路です。
+V86のDOS Shellでは `SAVE A:\WORK\DOSNOTE.TXT hello` で新しいメモを作成できます。[制約と保存手順](v86-hdd-readonly.md)を参照してください。
 
 保存した文書を残すにはHDDをTHDとしてエクスポートし、次回そのHDDを接続します。
 起動システム・APPS・Workを同じイメージに保持し、FDなしで再起動できます。

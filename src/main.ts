@@ -46,7 +46,7 @@ import {
 } from './core/module.ts';
 import { getWorkletAudioContext, startWorkletAudio } from './core/audio.ts';
 import { createKguiTools } from './ui/kgui-tools.ts';
-import { kguiGesture, moveAbsoluteGuestMouse, resumeRelativeGuestMouse, syncKguiHostStatus } from './core/kgui-host-status.ts';
+import { kguiButtons, kguiGesture, moveAbsoluteGuestMouse, resumeRelativeGuestMouse, syncKguiHostStatus } from './core/kgui-host-status.ts';
 import { describeError, getLang, t, type StringKey } from './ui/strings.ts';
 import { parseAspectModeParam } from './ui/aspect.ts';
 import {
@@ -570,6 +570,16 @@ async function trackSettle(timeoutMs = 800): Promise<void> {
 }
 
 // タッチ操作(クリック/ドラッグ)は順序が入れ替わると押しっぱなし等になるため直列化する。
+async function waitForGuestButton(button: number, down: boolean, epoch: number): Promise<void> {
+  const deadline = performance.now() + 800;
+  while (epoch === mouseTrackEpoch && np2.isBooted()) {
+    const sampled = kguiButtons();
+    if (sampled === null) return sleep(down ? 120 : 60);
+    if (!!(sampled & (1 << button)) === down || performance.now() >= deadline) return;
+    await sleep(16);
+  }
+}
+
 let touchOpChain: Promise<void> = Promise.resolve();
 function queueTouchOp(op: () => Promise<void>): void {
   touchOpChain = touchOpChain.then(op).catch(() => {});
@@ -2075,10 +2085,12 @@ function init(): void {
             await trackSettle(1500);
             if (epoch !== mouseTrackEpoch) return;
             coreMouseButton(button, 1);
-            // A short pulse can fall between mouse polls while Cirrus is drawing.
-            await sleep(120);
-            if (np2.isBooted()) coreMouseButton(button, 0);
-            await sleep(60);
+            try {
+              await waitForGuestButton(button, true, epoch);
+            } finally {
+              if (np2.isBooted()) coreMouseButton(button, 0);
+            }
+            await waitForGuestButton(button, false, epoch);
           } finally {
             if (epoch === mouseTrackEpoch) mouseTrackButtonTarget = null;
           }

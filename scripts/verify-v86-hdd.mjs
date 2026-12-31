@@ -1,13 +1,14 @@
 // Real native V86 services, keyboard input and exported media; no server started.
 import assert from 'node:assert/strict';
-import {writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {toolsHarness,sha,fnv} from './kgui32-tools-harness.mjs';
 import {inspectFat} from './kgui32-workspace-fat.mjs';
 import {assertHddProtected,inspectHdd} from './kgui32-hdd-fat.mjs';
 import {withAppFile,probe} from './v86-hdd-fixtures.mjs';
 const [base='http://127.0.0.1:4173/webnp2/',output='test-results/v86-hdd',video='pegc',suite='hdd']=process.argv.slice(2);
-assert(['hdd','isolation','fallback'].includes(suite));const h=await toolsHarness(base,output,video);assert.equal(h.manifest.v86_hdd_read_only,1);
+assert(['hdd','isolation','fallback'].includes(suite));const h=await toolsHarness(base,output,video);assert.equal(h.manifest.v86_hdd_read_only,0);
+assert.equal(h.manifest.v86_work_create,1);
 assert.equal(h.manifest.v86_clone_probe,1);
 const fd=inspectFat(h.fd),program=fd.files.get('VDOS.EXE');assert(program?.length);assert.equal(program.subarray(28,36).toString(),'K386APP1');
 const raw=Buffer.from(Array.from({length:70001},(_,i)=>i%251));
@@ -42,26 +43,50 @@ async function isolation(){
  await h.run(0,'VDOS.EXE FD');s=await ended();good(s,0,5);assert.equal(probe(s).drive,0);await unchanged();await h.shot('v86-isolation.png');await h.exit(vector);await unchanged();await h.closeContext();h.pass('Forced End and actual V86 fault reclaim HDD handles; fresh FD restart resets private drive state, PM32 peer survives, all media and final resources remain intact');
 }
 async function cloneWrite(){
- const clone=withAppFile(bytes,'V86TEST.TAG',Buffer.from('V86TEST1'));
+ const clone=Buffer.from(bytes);
  const vector=await h.boot(clone);
- await shell();await end();
- await h.run(0,'HDDRUN.EXE W');
+ await shell();
+ const prompt='A:\\>';
+ const savedLine=await command(0,'SAVE B:\\WORK\\DOSLOG.TXT TEST',prompt);
+ assert(rows(savedLine.cpu.views[0]).includes('Saved'));
+ const refused=await command(0,'SAVE B:\\WORK\\DOSLOG.TXT OTHER',prompt);
+ assert(rows(refused.cpu.views[0]).includes('File exists'));
+ await end();
+ await h.run(0,'HDDRUN.EXE WD');
+ good(await h.until(s=>probe(s)?.stage===6&&s.cpu.views[0].state===2,'Pending Work save'),0,6);
+ await end();
+ await h.run(0,'HDDRUN.EXE WD');
  const held=await h.until(s=>probe(s)?.stage===6&&s.cpu.views[0].state===2,'Exclusive V86 output handle');
  good(held,0,6);
  await shell(1);await end(1);
- await h.run(1,'HDDRUN.EXE L');
+ await h.run(1,'HDDRUN.EXE LD');
  good(await ended(1),1,4);
  await h.focus(0);await h.key('Q');
  good(await ended(),0,8);
- await h.run(1,'HDDRUN.EXE R');
+ await h.run(1,'HDDRUN.EXE RD');
  good(await ended(1),1,6);
  await h.exit(vector);await h.unchangedFd();
  const original=inspectHdd(clone),saved=assertHddProtected(clone,await h.disk('hdd'));
- assert.deepEqual(saved.files.get('WORK/V86OUT.TXT'),Buffer.from('K386TEST'));
- assert.equal(saved.files.size,original.files.size+1);
+ assert.deepEqual(saved.files.get('WORK/DOSNOTE.TXT'),Buffer.from('K386TEST'));
+ assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('TEST\r\n'));
+ assert.equal(saved.files.size,original.files.size+2);
  for(const [name,data] of original.files)assert.deepEqual(saved.files.get(name),data,name);
  await h.closeContext();
- h.pass('Marked clone only: exclusive CREATE NEW, bounded writes, peer denial, reopen without overwrite');
+ h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, reopen without overwrite');
+}
+async function standaloneSave(){
+ const profile=h.manifest.standalone_hdd;
+ const original=await readFile(new URL('../public/kgui32/'+profile.image,import.meta.url));
+ const vector=await h.bootHdd(Buffer.from(original));
+ await shell();
+ const result=await command(0,'SAVE A:\\WORK\\DOSLOG.TXT HELLO','A:\\>');
+ assert(rows(result.cpu.views[0]).includes('Saved'));
+ await end();await h.exit(vector);
+ const saved=assertHddProtected(original,await h.disk('hdd'));
+ assert.deepEqual(saved.files.get('WORK/DOSLOG.TXT'),Buffer.from('HELLO\r\n'));
+ assert(!saved.files.has('WORK/DOSLOG.TMP'));
+ await h.closeContext();
+ h.pass('Standalone A: boot saves a new V86 Work document without a marker');
 }
 async function fallback(){
  for(const foreign of [false,true]){
@@ -71,4 +96,4 @@ async function fallback(){
   await h.exit(vector);await h.unchangedFd();if(disk)assert.equal(sha(await h.disk('hdd')),sha(disk));await h.closeContext();h.pass(foreign?'Foreign HDD cannot authorize a V86 drive; FD reads and complete cleanup preserve both media':'Explicit standalone FD remains functional without HDD; HDD selection/launch is refused without changing generation or media');
  }
 }
-try{if(suite==='hdd')await normal();if(suite==='isolation'){await isolation();await cloneWrite();}if(suite==='fallback')await fallback();await writeFile(join(output,'snapshots.json'),JSON.stringify(snapshots,null,2)+'\n');await h.finish();}catch(e){await writeFile(join(output,'snapshots.json'),JSON.stringify(snapshots,null,2)+'\n');await h.fail(e);throw e;}finally{await h.close();}
+try{if(suite==='hdd')await normal();if(suite==='isolation'){await isolation();await cloneWrite();await standaloneSave();}if(suite==='fallback')await fallback();await writeFile(join(output,'snapshots.json'),JSON.stringify(snapshots,null,2)+'\n');await h.finish();}catch(e){await writeFile(join(output,'snapshots.json'),JSON.stringify(snapshots,null,2)+'\n');await h.fail(e);throw e;}finally{await h.close();}
