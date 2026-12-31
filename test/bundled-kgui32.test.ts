@@ -115,7 +115,8 @@ describe('independent native PM32 GUI image',()=>{
  });
  it('ships native DOS Japanese terminal planes, diagnostic and concise guide',()=>{
   if(!manifest.enabled)return;
-  expect(manifest.dos_terminal_modes).toMatchObject({version:2,helper:'KV98VID.EXE',diagnostic:'KVTERM.COM',columns:[40,80],rows:[20,25],gaiji_glyphs:188,private_vram_bytes:262144,graphics_pages:2,independent_access_display_pages:true,graphics_colors:16,semigraphics:true,snapshot_chunk_bytes:848,read_only:true});
+  expect(manifest).toMatchObject({v86_ems_frame:{segment:0xc000,pages:4,page_bytes:16384},v86_xms_locks:255,v86_memory_quota_kib:8192});
+  expect(manifest.dos_terminal_modes).toMatchObject({grcg:['tdw','rmw'],egc:['mask','fill','cpu-rop'],version:2,helper:'KV98VID.EXE',diagnostic:'KVTERM.COM',columns:[40,80],rows:[20,25],gaiji_glyphs:188,private_vram_bytes:262144,graphics_pages:2,independent_access_display_pages:true,graphics_colors:16,semigraphics:true,snapshot_chunk_bytes:848,read_only:true});
   expect(manifest.dos_terminal).toMatchObject({version:2,columns:80,rows:25,character_plane:'pc98-tvram-u16',attribute_plane:'pc98-u16',snapshot_bytes:8032,transport_chunk_bytes:992,shift_jis_output:true,pc98_attributes:true,blink:true,diagnostic:'TERM98.COM'});
   expect(manifest.shortened_base_guides).toEqual(['K386.TXT']);
   expect(manifest.shortened_fd_guides).toEqual(['KDESK.TXT']);
@@ -170,7 +171,19 @@ describe('independent native PM32 GUI image',()=>{
    for(const helper of ['K32PROC.EXE','KPRUN.COM','KVEXT.COM'])expect(fatReadFile(d,helper).length).toBeGreaterThan(100);
   }
   const fd=openDiskImage(readFileSync('public/kgui32/'+manifest.image),manifest.image),hd=openDiskImage(readFileSync('public/kgui32/'+manifest.standalone_hdd.image),manifest.standalone_hdd.image);
-  const excluded=[...manifest.fd_omitted_diagnostics,...manifest.fd_omitted_aliases];
+  expect(manifest.fd_shared_notices).toEqual(['K386LIC.TXT','KGLIC.TXT']);
+  const shared=Buffer.from(fatReadFile(hd,'KGLIC.TXT'));
+  expect(shared.length).toBeGreaterThan(1000);
+  expect(Buffer.from(fatReadFile(hd,'K386LIC.TXT'))).toEqual(shared);
+  for(const image of [manifest.image,manifest.application_distribution.image]){
+   const disk=openDiskImage(readFileSync('public/kgui32/'+image),image);
+   const guide=Buffer.from(fatReadFile(disk,'LICENSE.TXT'));
+   expect(guide.subarray(-shared.length)).toEqual(shared);
+   const original=Buffer.from(fatReadFile(hd,'LICENSE.TXT')).toString('latin1');
+   expect(guide.toString('latin1').split('\r\nKGUI32 original extension')[0].replaceAll('See shared license below.\r\n',shared.toString('latin1'))).toBe(original);
+   expect(fatReadFile(disk,'EMM386.EXE')).toEqual(fatReadFile(hd,'EMM386.EXE'));
+  }
+  const excluded=[...manifest.fd_omitted_diagnostics,...manifest.fd_omitted_aliases,...manifest.fd_shared_notices];
   expect(fatList(fd,'/').some(e=>excluded.includes(e.name))).toBe(false);
   expect(fatReadFile(fd,'EDIT.EXE')).toEqual(fatReadFile(hd,'EDIT98.EXE'));
   for(const name of ['FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',

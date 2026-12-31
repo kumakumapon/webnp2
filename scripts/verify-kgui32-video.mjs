@@ -18,7 +18,7 @@ async function start(id=0,variant=1){
  await h.run(id,'KVTERM.COM'+(variant===2?' 2':''));return until(s=>ready(s,id),'private video diagnostic '+id);
 }
 async function input(key,test,id=0){await h.focus(id);await h.type(key);return until(s=>ready(s,id)&&test(slot(s,id).meta,s),'video command '+key);}
-async function pixels(id=0){
+async function pixels(id=0,charged){
  let s=await until(s=>ready(s,id),'coherent native display before pixels');
  if(slot(s,id).meta.flags&16)s=await input('c',m=>!(m.flags&16),id);
  const v=slot(s,id),r=s.terminals.slots[id].window;
@@ -30,7 +30,7 @@ async function pixels(id=0){
  const got=await h.page().evaluate(points=>{const c=document.querySelector('#canvas'),out=document.createElement('canvas');out.width=c.width;out.height=c.height;const g=out.getContext('2d');g.drawImage(c,0,0);return points.map(p=>Array.from(g.getImageData(p.x,p.y,1,1).data));},points);
  const meta=v.meta,pattern=id?0x42:0x81;
  function want(x,y){
-  if(meta.flags&2){let index=0;const b=Math.floor(x/8),bit=128>>(x&7),p=[y===0&&b<2?255:0xaa,0xcc,0xf0,b&1?255:0];for(let i=0;i<4;i++)if(p[i]&bit)index|=1<<i;return meta.palette[index].map(c=>c*17);}
+  if(meta.flags&2){let index=0;const b=Math.floor(x/8),bit=128>>(x&7),p=charged&&y===0&&b<4?charged.map(plane=>plane[b]):[y===0&&b<2?255:0xaa,0xcc,0xf0,b&1?255:0];for(let i=0;i<4;i++)if(p[i]&bit)index|=1<<i;return meta.palette[index].map(c=>c*17);}
   const tx=Math.floor(x*meta.columns/80),ty=Math.floor(y*meta.rows/25),col=Math.floor(tx/8),row=Math.floor(ty/16),bit=tx&7,scan=ty&15;
   if((meta.flags&16)&&s.terminals.phase&&scan>=14&&row*meta.textPitch+col===meta.cursor)return [255,255,0];
   if(row===0&&col<2)return pattern&(128>>bit)?[255,255,255]:[0,0,0];
@@ -57,6 +57,16 @@ async function paint(){
  assert.deepEqual(slot(s).sample[0].slice(0,4),[255,255,0xaa,0xaa]);await h.shot('private-four-plane.png');await pixels();
  await input('a',m=>!!(m.flags&8)&&m.palette[1].join(',')==='3,12,6');await pixels();
  h.pass('Four private CPU VRAM planes, GDC FIFO/WDAT/IN register preservation, analog palette and actual 16-colour Canvas pixels');
+ for(const [key,expected] of [
+  ['r',[[240,240,255,255],[15,15,0,0],[255,255,255,255],[0,0,0,0]]],
+  ['e',[0,0,0,0].map((_,i)=>[85,170,i%2?0:255,i%2?0:255])],
+ ]){
+  s=await input(key,(_,s)=>slot(s).sample[0][0]===expected[0][0]);
+  assert.deepEqual(slot(s).sample.map(p=>p.slice(0,4)),expected);
+  assert(slot(s).privatePages.every(p=>(p.pte&7)===7),'direct VRAM writes restored on disable');
+  await pixels(0,expected);
+ }
+ h.pass('Guest GRCG tile and RMW, masked EGC raster operations and restored private VRAM permissions match Canvas');
  await input('t',m=>!(m.flags&2)&&!!(m.flags&1));await pixels();await finish(vector);
 }
 async function lifecycle(){

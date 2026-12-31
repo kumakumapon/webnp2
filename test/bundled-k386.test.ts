@@ -22,6 +22,17 @@ describe('optional experimental K386 disk', () => {
       'KSH.EXE', 'KHELLO.EXE', 'BADAPP.EXE', 'MZTEST.EXE', 'FLAGS.EXE', 'DTA.EXE', 'KEYCHK.EXE', 'TIMER.EXE', 'MEMORY.EXE', 'PROCESS.EXE', 'BADTIMER.EXE', 'ROMWRITE.EXE', 'FDXMS286.SYS', 'KRESCHK.COM', 'INTWAIT.EXE', 'CASE.EXE', 'XMEM.EXE', 'XCHILD.EXE', 'K32CPU.COM', 'K32MEM.EXE', 'K32RUN.EXE', 'ARGS32.EXE', 'HEAP32.EXE', 'INPUT32.EXE', 'FILE32.EXE', 'VIEW32.EXE', 'DATA32.BIN', 'VIEWDATA.TXT', 'HELLO32.EXE', 'MEM32.EXE', 'SPIN32.EXE', 'BADPTR32.EXE', 'FAULT32.EXE',
     ]));
   });
+  it('reserves both monitor stacks while keeping K32HOST at 64 KiB', () => {
+    if (!manifest.enabled) return;
+    const disk = openDiskImage(readFileSync(`public/k386/${manifest.image}`), manifest.image);
+    for(const name of ['K386.EXE','K32HOST.EXE']){
+      const exe=Buffer.from(fatReadFile(disk,name));
+      const payload=exe.length-exe.readUInt16LE(8)*16;
+      expect(exe.readUInt16LE(10)).toBe(exe.readUInt16LE(12));
+      expect(Math.ceil(payload/16)+exe.readUInt16LE(10)).toBe(name==='K386.EXE'?0x1100:0x1000);
+      if(name==='K386.EXE')expect(exe.readUInt16LE(16)).toBe(0xeff0);
+    }
+  });
   it('packages the V86 apps as tagged MZ executables with valid relocations', () => {
     if (!manifest.enabled) return;
     const disk = openDiskImage(readFileSync(`public/k386/${manifest.image}`), manifest.image);

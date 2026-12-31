@@ -53,6 +53,7 @@ HDD起動時のEditorの保存先はA:\WORKです。拡張メモリの詳細は[
 - **Desktop preferences → Desktop and startup** で壁紙、JIS／USの記号配列、相対マウス速度、日付・時刻形式、起動時のアプリを選べます。壁紙はグラデーション・単色・格子からタップまたは左右キーで1つだけ選びます。キー配列と時刻形式はスイッチで切り替えます。「設定を適用」でWorkに保存されます。スマホのタップ位置はマウス速度にかかわらず画面座標に対応します。
 - 上部バーにフォーカス中のEditor／ユーザー辞書のIME状態、XMSの空き容量、webnp2の音量（ミュート時0%、通常時100%）を表示します。同じアプリは下部バーのボタン1個にまとまり、タップするたびにウィンドウが切り替わります。
 - 保存・コピーの結果は画面下に通知します。Filesのコピー・TXT復旧プレビューとImagesの大きいBMP読込・保存は、中止ボタンまたはEscで取り消せます。PEGCとCirrusのCIは、HDD起動・描画・入力応答の計測値を `performance.json` に出力します。
+- 完全版と小容量版のFDでは、同じライセンス本文を `LICENSE.TXT` にまとめています。各ソフトの見出しと著作権表示を残し、K386とKGUI32の本文が異なる場合は生成を止めます。単独起動HDDには個別ファイルも残ります。
 - KGUI32のFDに収録する `KDESK.TXT` は互換起動と主要操作の早見表です。完全版は起動HDDとKDESK起動FDに収録しています。
 - 互換FDは作業用の空きを24 KiB以上確保して配布します。`FILE32.EXE`・`INPUT32.EXE`・`SPIN32.EXE`・`HELLO32.EXE`・`K386CPU.COM` と、`KRESCHK.COM`・`K32MEM.EXE`・`K32CPU.COM`・`K386TEST.COM`・`XARRAY.EXE` は起動HDDとK386配布版に収録しています。ローダー診断用の `BADABI.EXE`・`BADENT.EXE`・`BADELF.EXE`・`BADOVR.EXE`・`BADSIZE.EXE`・`BADPTR32.EXE` と、診断用の `BADMZ.EXE`・`BADAPP.EXE`・`BADTIMER.EXE`・`ROMWRITE.EXE`・`MZTEST.EXE`・`FLAGS.EXE`・`DF.EXE`・`DTA.EXE`・`KEYCHK.EXE` も同じ媒体で利用できます。
 - 大きい文字はDOS端末のテキスト表示とアプリメニューにも反映します。DOS端末ではCtrl+Tabで操作ボタンに入り、Tab／Shift+TabとEnterで操作します。Escで端末の入力に戻ります。
