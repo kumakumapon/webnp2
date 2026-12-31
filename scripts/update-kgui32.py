@@ -290,7 +290,7 @@ def main():
         'settings':{'executable':'KGSET.EXE','shortcut':'F9','boot_files':['CONFIG.SYS','AUTOEXEC.BAT'],
             'controls':['xms','ems','files','buffers','fd98-autostart'],'apply_after_reboot':True},
         'memo':{'executable':'KGEDIT.EXE','shortcut':'F4','work_file':'NOTE.TXT'},
-        'v86_hdd_read_only':0,'v86_work_create':1,'v86_work_replace':1,'v86_clone_probe':1,'v86_private_drives':1,
+        'v86_hdd_read_only':0,'v86_work_create':1,'v86_work_replace':1,'v86_work_edit_kib':128,'v86_clone_probe':1,'v86_private_drives':1,
         'workspace_recovery_api':1,'editor_tools':['find','replace','shift-selection','lf-crlf','adaptive-viewport','recovery'],'keyboard_modifiers':1,
         'text_encoding':'shift-jis','japanese_glyphs':'pc98-cg-rom','japanese_ime':True,
         'ui_language':{'version':1,'languages':['en','ja'],'default':'en','switch':'F8','live_apps':True,'preserves_document_and_composition':True},
