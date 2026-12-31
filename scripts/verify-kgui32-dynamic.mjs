@@ -87,7 +87,7 @@ async function inspect() {
       slots.push({
         index: i, state: word(view, 0), physical: dword(view, 16),
         echoed: i === 11 && read(dword(entry, 0) + 44, 2000).split('TWELVE').length >= 3,
-        generation: dword(usage, 0), runs: dword(usage, 8), kib: word(usage, 20),
+        generation: dword(usage, 0), cpuTicks: dword(usage, 4), runs: dword(usage, 8), kib: word(usage, 20),
         program: usage.slice(44, 60).split('\0')[0],
         handle: word(pm, 40), locked: word(pm, 42), cs: dword(pm, 380), error: dword(pm, 16),
         window: { open: get(windowRows, at + 16), hidden: get(windowRows, at + 20),
@@ -463,7 +463,22 @@ async function verify(memory) {
         assert.equal(live.slots[i].window.id, original.window.id);
       }
       assert.equal(live.gui.app.error, 0);
+      // Compare only surviving owners. The tail has a fresh CPU counter.
+      const {hz, maxPaint, maxInput, startup} = live.pressureStats.timing;
+      const milliseconds = ticks => Math.round(ticks * 1e6 / hz) / 1000;
+      const peers = live.slots.slice(0, tail).map((slot, i) => {
+        const before = current.slots[i];
+        assert.equal(slot.generation,before.generation);
+        assert(slot.cpuTicks >= before.cpuTicks);
+        const ticks = slot.cpuTicks - before.cpuTicks;
+        const runs = slot.runs - before.runs;
+        assert(runs > 0);
+        return { program:slot.program, kib:slot.kib, runs,
+          cpuMs:slot.cpuTicks===0xffffffff ? null : milliseconds(ticks),
+          usPerRun:slot.cpuTicks===0xffffffff ? null : Math.round(ticks * 1e6 / (hz * runs)) };
+      });
       const sample = { cycle: cycle + 1, elapsedMs: Math.round(performance.now() - start),
+        peers, startupMs:milliseconds(startup), maxPaintMs:milliseconds(maxPaint), maxInputMs:milliseconds(maxInput),
         released: trimmed.ram, pressureStats: trimmed.pressureStats, generation: next.slots[tail].generation,
         heartbeat: live.gui.app.heartbeat, events: live.gui.app.events, background: live.background,
         runs: live.slots.map(slot => slot.runs) };
