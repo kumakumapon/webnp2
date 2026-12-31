@@ -2598,7 +2598,7 @@ export function buildPlayerUI(
           id: tp.identifier,
           startX: tp.clientX,
           startY: tp.clientY,
-          startT: performance.now(),
+          startT: e.timeStamp,
           moved: false,
           drag: false,
           origin: g,
@@ -2659,11 +2659,11 @@ export function buildPlayerUI(
       e.preventDefault();
       if (e.touches.length > 0) return; // まだ指が残っている
       clearTimeout(state.lpTimer);
-      const dur = performance.now() - state.startT;
+      const dur = e.timeStamp - state.startT;
       if (state.drag) callbacks.onMouseButton(0, false);
       else if (state.held && !state.moved && !state.twoFinger) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
       else if (state.twoFinger && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 1);
-      else if (!state.moved && dur < 400) callbacks.onTouchClick(state.lastGX, state.lastGY, 0);
+      else if (!state.twoFinger && !state.moved && dur < 450) callbacks.onTouchClick(state.lastGX, state.lastGY, 0);
       touchState = null;
     },
     { passive: false },

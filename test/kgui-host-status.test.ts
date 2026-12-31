@@ -27,6 +27,21 @@ function guest() {
 }
 
 describe('KGUI32 host status mailbox', () => {
+  it('accepts sampled buttons only for the current running guest', () => {
+    const g = guest();
+    const record = g.install(0x22000, 123);
+    g.status.sync(false, 0);
+    expect(g.status.sampledButtons()).toBeNull();
+    for (const buttons of [0, 1, 3, 2, 0]) {
+      record.setUint32(152, 0x80 | buttons, true);
+      expect(g.status.sampledButtons()).toBe(buttons);
+    }
+    record.setUint32(152, 1, true);
+    expect(g.status.sampledButtons()).toBeNull();
+    record.setUint32(152, 0x81, true);
+    record.setUint32(20, 124, true);
+    expect(g.status.sampledButtons()).toBeNull();
+  });
   it('writes one volume byte and preserves the absolute mouse flag', () => {
     const g = guest(), address = 0x30000;
     g.install(address, 21);

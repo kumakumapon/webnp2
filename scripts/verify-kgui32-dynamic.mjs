@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 412);
+    const state = desktop(0x800000 + firstWritable * 4096, 420);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -102,6 +102,7 @@ async function inspect() {
     if (get(state, 368) !== 0x3143504b) return null;
     if (get(state, 396) !== 0x3145474b) return null;
     const pressureStats = {
+      queueChecks: get(state, 412), paintYields: get(state, 416),
       compactViews: get(state, 400), compactBackground: get(state, 404),
       framePages: get(state, 408), conventionalSavedKiB: get(state, 408)*3,
       cacheBytes: get(state, 304), hits: get(state, 308), builds: get(state, 312), evictions: get(state, 316),
@@ -336,6 +337,8 @@ async function verify(memory) {
   await tap(eight.gui,260,75);
   const sampled = await until(s => s.ram.free < empty.ram.free && s.ram.dos < empty.ram.dos, 'Task manager memory sample');
   verifyPressure(sampled);
+  assert(sampled.pressureStats.queueChecks > 0, 'Check queued input between paint bands');
+  assert(sampled.pressureStats.paintYields <= sampled.pressureStats.queueChecks);
   assert.ok(sampled.ram.free <= memory * 1024 && sampled.ram.largest <= sampled.ram.free);
   assert.ok(sampled.ram.dos <= 640 && sampled.ram.estimate <= empty.directory.limit);
   if (memory === 32) assert.ok(sampled.ram.largest < sampled.ram.free, 'Separate XMS pools are not one contiguous block');

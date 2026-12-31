@@ -80,6 +80,19 @@ export class KguiHostStatus {
 
   // Each side writes its own byte. Up to 63 signed detents can remain
   // pending across a paused or slow guest without wrapping direction.
+  sampledButtons(): number | null {
+    if (!this.address) return null;
+    try {
+      const view = dataView(this.memory.read(this.address, size));
+      if (identify(view, 0, this.address) !== this.cookie) return null;
+      // The driver reuses its shutdown stack check field while running.
+      const value = view.getUint32(152, true);
+      return (value & ~3) === 0x80 ? value & 3 : null;
+    } catch {
+      return null;
+    }
+  }
+
   gesture(steps = 0): boolean {
     if (!this.address) return false;
     try {
@@ -225,6 +238,7 @@ export function openKuma(shift: (down: boolean) => void, press: () => Promise<vo
 }
 export function kguiFileChannel() { return kguiStatus.fileChannel(); }
 export function exchangeKguiText(text?: string): string { return kguiStatus.exchange(text); }
+export function kguiButtons() { return kguiStatus.sampledButtons(); }
 export function kguiGesture(steps = 0): boolean { return kguiStatus.gesture(steps); }
 export function syncKguiHostStatus(now: number): void {
   kguiStatus.sync(isAudioMuted(), now);

@@ -50,7 +50,7 @@ Current guides and historical milestones are listed separately.
 - [GitHub Pagesの公開待機と再試行](pages-deployment.md)
 - [DOS4 PC-98 HDD認識・基本I/Oの技術検証](pc98-hdd-proof.md)
 - [32bit実用環境](practical32.md)
-- [V86のHDD読み取り対応](v86-hdd-readonly.md)
+- [V86のHDD読み取りと新規保存](v86-hdd-readonly.md)
 - [KDESK browser distribution](window-desktop.md)
 
 ## Archived milestones / 過去の計画・検証記録
