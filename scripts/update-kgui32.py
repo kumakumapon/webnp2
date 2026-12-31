@@ -70,7 +70,19 @@ FD_OMITTED_DIAGNOSTICS = ('MEM32.EXE', 'XARRAY32.EXE', 'K32MIX.COM', 'KRESCHK.CO
                           'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
                           'PORT.EXE','FPU.EXE','TIMER.EXE','MEMORY.EXE','PROCESS.EXE','INTWAIT.EXE')
 FD_OMITTED_ALIASES = ('EDIT98.EXE',)
-FD_OMITTED = FD_OMITTED_DIAGNOSTICS + FD_OMITTED_ALIASES
+FD_SHARED_NOTICES = ('K386LIC.TXT', 'KGLIC.TXT')
+FD_OMITTED = FD_OMITTED_DIAGNOSTICS + FD_OMITTED_ALIASES + FD_SHARED_NOTICES
+
+def fd_notices(files):
+    # Preserve every heading, copyright and license on both GUI floppies.
+    # Combine only byte-identical texts. Never omit a changed notice.
+    shared = files['KGLIC.TXT']
+    guide = files['LICENSE.TXT']
+    if not shared or files['K386LIC.TXT'] != shared or shared not in guide:
+        raise ValueError('Review the separate K386/KGUI32 notices before packaging the FD')
+    return (guide.replace(shared, b'See shared license below.\r\n') +
+            b'\r\nKGUI32 original extension and shared license referenced above\r\n' + shared)
+
 FD_KDESK_GUIDE = (
     b'Kuma Desktop (KDESK): compatibility desktop for PC-98\r\n\r\n'
     b'Use F10 in KGUI32 to return to DOS, then type KDESK.\r\n'
@@ -240,7 +252,7 @@ def main():
     helper = module('kgui32_image', source/'ports/pc98/image.py')
     excluded = {'IO.SYS','MSDOS.SYS','COMMAND.COM','AUTOEXEC.BAT','DOSLIC.TXT'}
     # Preserve all 256 swatches at a smaller size on capacity-limited floppies.
-    fd_files = {**files, 'KDESK.TXT': FD_KDESK_GUIDE,
+    fd_files = {**files, 'LICENSE.TXT': fd_notices(files), 'KDESK.TXT': FD_KDESK_GUIDE,
                 'COLORS.BMP': (source/'tools/window/build/COLORS-FD.BMP').read_bytes()}
     image, entries = helper.make_image(original[:1024], files['IO.SYS'],
         [(name,data) for name,data in fd_files.items() if name not in excluded and name not in FD_OMITTED and name != 'K32RUN.EXE'],
@@ -291,15 +303,18 @@ def main():
             'controls':['xms','ems','files','buffers','fd98-autostart'],'apply_after_reboot':True},
         'memo':{'executable':'KGEDIT.EXE','shortcut':'F4','work_file':'NOTE.TXT'},
         'v86_hdd_read_only':0,'v86_work_create':1,'v86_work_replace':1,'v86_work_edit_kib':128,
+        'v86_ems_frame':{'segment':0xc000,'pages':4,'page_bytes':16384},
+        'v86_xms_locks':255,'v86_memory_quota_kib':8192,
         'v86_work_trash':1,'v86_memory_moves':4096,'v86_clone_probe':1,'v86_private_drives':1,
         'workspace_recovery_api':1,'editor_tools':['find','replace','shift-selection','lf-crlf','adaptive-viewport','recovery'],'keyboard_modifiers':1,
         'text_encoding':'shift-jis','japanese_glyphs':'pc98-cg-rom','japanese_ime':True,
         'ui_language':{'version':1,'languages':['en','ja'],'default':'en','switch':'F8','live_apps':True,'preserves_document_and_composition':True},
         'fd_omitted_diagnostics':list(FD_OMITTED_DIAGNOSTICS),
         'fd_omitted_aliases':list(FD_OMITTED_ALIASES),
+        'fd_shared_notices':list(FD_SHARED_NOTICES),
         'legacy_fd_only_omissions':['K32RUN.EXE'],
         'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':32,'shared_records':True,'max_children':30,'broker_version':3,'dynamic_xms':True,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':16,'message_pool':64,'pipes':32,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':'dynamic','background_pipelines':True,'shell_services':True,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
-        'dos_terminal_modes':{'version':2,'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
+        'dos_terminal_modes':{'version':2,'grcg':['tdw','rmw'],'egc':['mask','fill','cpu-rop'],'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
             'columns':[40,80],'rows':[20,25],'gaiji_glyphs':188,'private_vram_bytes':262144,'graphics_pages':2,'independent_access_display_pages':True,'backing_bytes':950272,'private_glyph_offset':675840,'extended_diagnostic':'KVEXT.COM','bios18_functions':[10,11,12,13,14,17,18,19,22,64,65,66],'keyboard_functions':[0,1,2,3,5],'dos_console_flush':True,'word_io_ports':[96,98,160,162,164,166],'denied_io_widths':[32],
             'graphics_max_width':640,'graphics_max_height':400,'graphics_colors':16,
             'semigraphics':True,'snapshot_chunk_bytes':848,'read_only':True},
