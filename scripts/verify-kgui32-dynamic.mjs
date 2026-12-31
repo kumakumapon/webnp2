@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 452);
+    const state = desktop(0x800000 + firstWritable * 4096, 472);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -104,6 +104,8 @@ async function inspect() {
     const pressureStats = {
       latency: { peak: get(state,420), queue: get(state,424), work: get(state,428),
         paint: get(state,432), source: get(state,436), launches: get(state,440), maxLaunch: get(state,444), searchMerges: get(state,448) },
+      close: { sent:get(state,452), done:get(state,456), cancelled:get(state,460),
+        feedbackTicks:get(state,464), releaseTicks:get(state,468) },
       queueChecks: get(state, 412), paintYields: get(state, 416),
       compactViews: get(state, 400), compactBackground: get(state, 404),
       framePages: get(state, 408), conventionalSavedKiB: get(state, 408)*3,
@@ -365,7 +367,16 @@ async function verify(memory) {
   await tap(eight.gui,300 + 7 * step + Math.floor(step/2),eight.gui.height-16);
   await h.guiUntil(app => app.active === 9, 'Refocus eighth window');
   await h.chord('GRPH', 'F4');
-  await until(s => s.slots[7].state === 0 && !s.slots[7].window.open && !s.slots[7].handle, 'Close and release eighth owner');
+  const closed = await until(s => s.slots[7].state === 0 && !s.slots[7].window.open && !s.slots[7].handle, 'Close and release eighth owner');
+  const close = closed.pressureStats.close;
+  assert.equal(close.sent, sampled.pressureStats.close.sent + 1);
+  assert.equal(close.done, sampled.pressureStats.close.done + 1);
+  assert.equal(close.cancelled, sampled.pressureStats.close.cancelled);
+  assert(close.feedbackTicks > 0 && close.releaseTicks > 0);
+  await writeFile(join(output, `close-${memory}.json`), JSON.stringify({
+    memoryMiB:memory, hz:timing.hz, ...close,
+    feedbackMs:close.feedbackTicks * 1000 / timing.hz, releaseMs:close.releaseTicks * 1000 / timing.hz
+  }));
   await launch('images');
   const recycled = await until(s => registered(s.slots[7]) && s.slots[7].program === 'KGIMAGE.EXE' &&
     s.slots[7].generation !== eight.slots[7].generation, 'Register a replacement owner');
@@ -460,6 +471,10 @@ async function verify(memory) {
         assert.equal(trimmed.ram.dos, recovery[0].ram.dos, 'Largest free DOS block restored');
       }
       verifyPressure(trimmed);
+      const closes = trimmed.pressureStats.close;
+      assert.equal(closes.sent, close.sent + cycle + 1);
+      assert.equal(closes.done, closes.sent, 'One acknowledgement per close across recycled generations');
+      assert.equal(closes.cancelled, close.cancelled);
       recovery.push({ ram: trimmed.ram, pressureStats: trimmed.pressureStats, generation: current.slots[tail].generation });
       await h.key('ESC');
       await launch('files');
