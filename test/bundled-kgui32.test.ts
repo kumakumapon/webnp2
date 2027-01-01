@@ -115,8 +115,8 @@ describe('independent native PM32 GUI image',()=>{
  });
  it('ships native DOS Japanese terminal planes, diagnostic and concise guide',()=>{
   if(!manifest.enabled)return;
-  expect(manifest).toMatchObject({v86_ems_frame:{segment:0xc000,pages:4,page_bytes:16384},v86_xms_locks:255,v86_memory_quota_kib:8192});
-  expect(manifest.dos_terminal_modes).toMatchObject({grcg:['tdw','rmw'],egc:['mask','fill','cpu-rop'],version:2,helper:'KV98VID.EXE',diagnostic:'KVTERM.COM',columns:[40,80],rows:[20,25],gaiji_glyphs:188,private_vram_bytes:262144,graphics_pages:2,independent_access_display_pages:true,graphics_colors:16,semigraphics:true,snapshot_chunk_bytes:848,read_only:true});
+  expect(manifest).toMatchObject({v86_ems_frame:{segment:0xc000,pages:4,page_bytes:16384},v86_ems_maps:['save','restore','multi'],v86_xms_regions:['resize','hma','umb'],v86_xms_locks:255,v86_memory_quota_kib:8192});
+  expect(manifest.dos_terminal_modes).toMatchObject({grcg:['tdw','rmw','compare'],egc:['mask','fill','cpu-rop','movsw-shift'],version:2,helper:'KV98VID.EXE',diagnostic:'KVTERM.COM',columns:[40,80],rows:[20,25],gaiji_glyphs:188,private_vram_bytes:262144,graphics_pages:2,independent_access_display_pages:true,graphics_colors:16,semigraphics:true,snapshot_chunk_bytes:848,read_only:true});
   expect(manifest.dos_terminal).toMatchObject({version:2,columns:80,rows:25,character_plane:'pc98-tvram-u16',attribute_plane:'pc98-u16',snapshot_bytes:8032,transport_chunk_bytes:992,shift_jis_output:true,pc98_attributes:true,blink:true,diagnostic:'TERM98.COM'});
   expect(manifest.shortened_base_guides).toEqual(['K386.TXT']);
   expect(manifest.shortened_fd_guides).toEqual(['KDESK.TXT']);
