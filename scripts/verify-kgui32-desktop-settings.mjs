@@ -132,9 +132,22 @@ async function redWallpaper() {
   await result.dispose();
 }
 async function sessionRoundTrip(original) {
-  const source = withHddFile(original,'WALL.BMP',wallpaper());
+  const source = withHddFile(withHddFile(original,'WALL.BMP',wallpaper()),'DOSCFG.TXT',
+    Buffer.from('KVTERM.COM 1 8 0\r\nKSH.EXE 1 8 1\n'));
   let vector = await h.bootHdd(source);
   await launch('settings','KGSET.EXE');
+  await tapControl(550);
+  await tapControl(555);
+  await tapControl(559);await retained(0,'CPU High');
+  await tapControl(560);await retained(0,'EMS+XMS 1 MiB');
+  await tapControl(561);await retained(0,'80 x 20');
+  await tapControl(562);await retained(0,'Saved for next launch');
+  await tapControl(555);
+  await tapControl(563);await has(0,555);
+  const profiles = assertHddProtected(source,await h.disk('hdd')).files;
+  assert.deepEqual(profiles.get('WORK/DOSCFG.TXT'),Buffer.from('KVTERM.COM 2 1 1\r\n'));
+  h.pass('Touch DOS profile editing, per-program reset and preservation of other settings');
+  await tapControl(554);
   await tapControl(522);
   await tapControl(529);
   await tapControl(539);

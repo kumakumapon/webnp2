@@ -116,12 +116,24 @@ async function command(p,line,expected=0){const before=raw(await p.untilProcess(
 async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.untilProcess(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
 export async function shellTests(p,video){
  const {h,untilProcess:until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
+ fixture=withHddFile(fixture,'KSHINIT.TXT',Buffer.from('set boot=ready\r\n'));
  fixture=withHddFile(fixture,'DAILY.TXT',Buffer.from('rem profile\r\npath tools;apps\r\nset app=KVTERM.COM\necho %app% 2 4 3 >DOSCFG.TXT\necho next | upper >>DOSCFG.TXT\r\n'));
  fixture=withHddFile(fixture,'STOP.TXT',Buffer.from('KTOOL32 exit 37 >>DOSCFG.TXT\necho unexpected >DOSCFG.TXT'));
  let vector=await h.bootHdd(fixture,true,32);await shell(p);
  await command(p,'batch DAILY.TXT');
+ await command(p,'saveenv');
+ await shellInput(p,'ec');
+ await h.key('TAB');
+ await until(s=>raw(s)[10]===5,'Tab completes echo and a space');
+ await h.key('UP');
+ await until(s=>raw(s)[10]===7,'Up recalls saveenv');
+ await h.key('DOWN');
+ await until(s=>raw(s)[10]===5,'Down restores the draft');
+ await h.key('CTRL+C');
+ await until(s=>raw(s)[10]===0,'clear recalled draft');
  await command(p,'batch STOP.TXT',-37);
  const daily=assertHddProtected(fixture,await h.disk('hdd'));
+ assert.equal(daily.files.get('WORK/KSHENV.TXT').toString(),'PATH=TOOLS;APPS\r\nBOOT=ready\r\nAPP=KVTERM.COM\r\n');
  assert.deepEqual(daily.files.get('WORK/DOSCFG.TXT'),Buffer.from('KVTERM.COM 2 4 3\r\nNEXT\r\n'));
  p.pass('Work batch, PATH, variables, append pipeline and failure preservation');
  let s=await command(p,'KTOOL32.EXE echo mixed | KTOOL32.EXE upper >OUT.TXT');assert.equal(raw(s)[4],7);await command(p,'KTOOL32.EXE cat <IN.BIN >COPY.BIN');let exported=await h.disk('hdd'),disk=assertHddProtected(fixture,exported);assert.deepEqual(disk.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(disk.files.get('WORK/COPY.BIN'),input);
@@ -200,7 +212,11 @@ export async function shellTests(p,video){
  // Exercise both two- and four-slot starting profiles. A missing heap
  // budget used to exhaust XMS before the fifth blocked child could start.
  const memoryMiB=video==='pegc'?16:32;
- vector=await h.bootHdd(exported,true,memoryMiB);await shell(p);await command(p,'KTOOL32.EXE cat <COPY.BIN >COLD.BIN');disk=assertHddProtected(exported,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/COLD.BIN'),input);
+ vector=await h.bootHdd(exported,true,memoryMiB);await shell(p);
+ await command(p,'echo %app% >RESTORE.TXT');
+ assert.deepEqual(assertHddProtected(exported,await h.disk('hdd')).files.get('WORK/RESTORE.TXT'),Buffer.from('KVTERM.COM\r\n'));
+ p.pass('KSH32 startup file, completion, history draft and saved environment across boot');
+ await command(p,'KTOOL32.EXE cat <COPY.BIN >COLD.BIN');disk=assertHddProtected(exported,await h.disk('hdd'));assert.deepEqual(disk.files.get('WORK/COLD.BIN'),input);
  p.pass('Exported HDD cold boot reloads exact redirected binary bytes');
  // Block all five children on inherited stdin before writing. A short echo
  // could finish in an earlier slot and never exercise dynamic expansion.
