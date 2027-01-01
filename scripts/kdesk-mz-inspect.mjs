@@ -47,12 +47,11 @@ export async function inspectNativeMZ(page, enhanced) {
   if(enhanced){
     monitor=await moduleRecord(page,'K386.EXE');
     assert.equal(monitor.relocations,0);assert.equal(monitor.cs,monitor.psp+16);
-    // The protected stack extends past 64 KiB. The shared high page table
-    // saves the same 4 KiB elsewhere. K32HOST still uses its own 64 KiB.
-    assert.equal(monitor.paragraphs,16+68*1024/16);assert.notEqual(monitor.psp,gui.psp);
-    assert.equal(monitor.stackTop,0xeff0);
+    // The protected stack extends past 64 KiB. Both stack reservations are preserved. K32HOST still uses its own 64 KiB.
+    assert.equal(monitor.paragraphs,16+70*1024/16);assert.notEqual(monitor.psp,gui.psp);
+    assert.equal(monitor.stackTop,0xf7f0);
     const stacks=Buffer.from(await page.evaluate(base=>
-      window.np2debug.np2.readMemoryBase64(base+0xe000,0x1010).base64,monitor.base),'base64');
+      window.np2debug.np2.readMemoryBase64(base+0xe800,0x1010).base64,monitor.base),'base64');
     for(const offset of [0,0x1000])assert.deepEqual(stacks.subarray(offset,offset+16),Buffer.alloc(16,0xa5));
     const vector=Buffer.from(await page.evaluate(()=>window.np2debug.np2.readMemoryBase64(0x2f*4,4).base64),'base64');
     if(vector.readUInt16LE(2)===monitor.cs)assert.ok(vector.readUInt16LE(0)<monitor.moduleBytes);

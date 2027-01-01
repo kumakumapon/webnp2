@@ -29,8 +29,8 @@ describe('optional experimental K386 disk', () => {
       const exe=Buffer.from(fatReadFile(disk,name));
       const payload=exe.length-exe.readUInt16LE(8)*16;
       expect(exe.readUInt16LE(10)).toBe(exe.readUInt16LE(12));
-      expect(Math.ceil(payload/16)+exe.readUInt16LE(10)).toBe(name==='K386.EXE'?0x1100:0x1000);
-      if(name==='K386.EXE')expect(exe.readUInt16LE(16)).toBe(0xeff0);
+      expect(Math.ceil(payload/16)+exe.readUInt16LE(10)).toBe(name==='K386.EXE'?0x1180:0x1000);
+      if(name==='K386.EXE')expect(exe.readUInt16LE(16)).toBe(0xf7f0);
     }
   });
   it('packages the V86 apps as tagged MZ executables with valid relocations', () => {
