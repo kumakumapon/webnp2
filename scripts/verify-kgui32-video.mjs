@@ -59,14 +59,14 @@ async function paint(){
  h.pass('Four private CPU VRAM planes, GDC FIFO/WDAT/IN register preservation, analog palette and actual 16-colour Canvas pixels');
  for(const [key,expected] of [
   ['r',[[240,240,255,255],[15,15,0,0],[255,255,255,255],[0,0,0,0]]],
-  ['e',[0,0,0,0].map((_,i)=>[85,170,i%2?0:255,i%2?0:255])],
+  ['e',[0,0,0,0].map((_,i)=>[85,170,i%2?5:245,i%2?0:255])],
  ]){
   s=await input(key,(_,s)=>slot(s).sample[0][0]===expected[0][0]);
   assert.deepEqual(slot(s).sample.map(p=>p.slice(0,4)),expected);
   assert(slot(s).privatePages.every(p=>(p.pte&7)===7),'direct VRAM writes restored on disable');
   await pixels(0,expected);
  }
- h.pass('Guest GRCG tile and RMW, masked EGC raster operations and restored private VRAM permissions match Canvas');
+ h.pass('Guest GRCG tile, compare and RMW, masked EGC raster operations and shifted VRAM copy and restored private VRAM permissions match Canvas');
  await input('t',m=>!(m.flags&2)&&!!(m.flags&1));await pixels();await finish(vector);
 }
 async function lifecycle(){
