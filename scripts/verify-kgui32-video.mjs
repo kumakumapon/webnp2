@@ -8,6 +8,7 @@ const [base='http://127.0.0.1:4173/',output='test-results/video',video='pegc',su
 assert(['paint','lifecycle'].includes(suite));
 const h=await toolsHarness(base,output,video),m=h.manifest;
 assert.equal(m.dos_terminal_modes.gaiji_glyphs,188);assert.equal(m.dos_terminal_modes.snapshot_chunk_bytes,848);
+import {withHddFile} from './kgui32-hdd-fat.mjs';
 const original=await readFile(new URL('../public/kgui32/'+m.standalone_hdd.image,import.meta.url));
 let last;
 const slot=(s,id=0)=>s.video?.slots[id];
@@ -15,7 +16,7 @@ const ready=(s,id=0)=>s.terminals?.slots[id]?.consistent&&slot(s,id)?.consistent
 async function until(f,label){console.log('CHECK',label);for(let end=Date.now()+120000;Date.now()<end;){const s=await inspectVideo(h.page());if(s){last=s;if(f(s))return s;}await h.page().waitForTimeout(100);}throw Error(label+'; see video-failure.json');}
 async function start(id=0,variant=1){
  let s=await h.inspect();await h.click(s.gui.width-280+id*92,15);await h.until(s=>s.cpu.views[id].state===2,'DOS shell '+id);await h.focus(id);await h.key('CTRL+E');await h.until(s=>s.cpu.views[id].state===0,'End shell '+id);
- await h.run(id,'KVTERM.COM'+(variant===2?' 2':''));return until(s=>ready(s,id),'private video diagnostic '+id);
+ await h.run(id,'KVTERM.COM'+(variant===1?'':' '+variant));return until(s=>ready(s,id),'private video diagnostic '+id);
 }
 async function input(key,test,id=0){await h.focus(id);await h.type(key);return until(s=>ready(s,id)&&test(slot(s,id).meta,s),'video command '+key);}
 async function pixels(id=0,charged){
@@ -46,7 +47,12 @@ async function pixels(id=0,charged){
 }
 async function finish(vector,bytes=original,fd=false){assert.equal(sha(await h.disk(fd?'fd1':'hdd')),sha(bytes));const s=await h.exit(vector);assert.equal(s.gui.stackGuard,1);await h.unchangedFd();await h.closeContext();}
 async function paint(){
- const vector=await h.bootHdd();let s=await start();
+ const fixture=withHddFile(original,'DOSCFG.TXT',Buffer.from('kvterm.com 2 4 3\r\nKVTERM.COM 1 9 0\n'));
+ const vector=await h.bootHdd(fixture);let s=await start(0,4);
+ assert.equal(slot(s).meta.columns,40);assert.equal(slot(s).meta.rows,20);
+ assert.equal(s.resources.usage[0].priority,2);
+ s=await input('8',m=>m.columns===80&&m.rows===25);
+ h.pass('Work DOS profile applies priority, EMS/XMS limits and initial video mode, invalid override ignored');
  assert.deepEqual(slot(s).font,Array(32).fill(0x81));assert.equal(s.video.helper.stackGuard,1);assert.equal(s.video.helper.ready,1);assert.equal(slot(s).fontPte&4,0,'private CGRAM is never guest-mapped');
  assert.deepEqual(slot(s).codes.slice(0,2),[0xa156,0xa156]);await h.shot('gaiji-semigraphics.png');await pixels();
  h.pass('Real V86 CGRAM OUT instructions, per-slot font bytes, semigraphics, exact scaled Canvas and unmapped font shadow');
@@ -67,7 +73,7 @@ async function paint(){
   await pixels(0,expected);
  }
  h.pass('Guest GRCG tile, compare and RMW, masked EGC raster operations and cross-word VRAM copy, BIOS line and restored private VRAM permissions match Canvas');
- await input('t',m=>!(m.flags&2)&&!!(m.flags&1));await pixels();await finish(vector);
+ await input('t',m=>!(m.flags&2)&&!!(m.flags&1));await pixels();await finish(vector,fixture);
 }
 async function lifecycle(){
  const vector=await h.bootHdd();let s=await start(0);const a=slot(s).fontHash;s=await start(1,2);

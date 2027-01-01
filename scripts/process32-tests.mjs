@@ -116,7 +116,15 @@ async function command(p,line,expected=0){const before=raw(await p.untilProcess(
 async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.untilProcess(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
 export async function shellTests(p,video){
  const {h,untilProcess:until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
- let vector=await h.bootHdd(fixture,true,32);await shell(p);let s=await command(p,'KTOOL32.EXE echo mixed | KTOOL32.EXE upper >OUT.TXT');assert.equal(raw(s)[4],7);await command(p,'KTOOL32.EXE cat <IN.BIN >COPY.BIN');let exported=await h.disk('hdd'),disk=assertHddProtected(fixture,exported);assert.deepEqual(disk.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(disk.files.get('WORK/COPY.BIN'),input);
+ fixture=withHddFile(fixture,'DAILY.TXT',Buffer.from('rem profile\r\npath tools;apps\r\nset app=KVTERM.COM\necho %app% 2 4 3 >DOSCFG.TXT\necho next | upper >>DOSCFG.TXT\r\n'));
+ fixture=withHddFile(fixture,'STOP.TXT',Buffer.from('KTOOL32 exit 37 >>DOSCFG.TXT\necho unexpected >DOSCFG.TXT'));
+ let vector=await h.bootHdd(fixture,true,32);await shell(p);
+ await command(p,'batch DAILY.TXT');
+ await command(p,'batch STOP.TXT',-37);
+ const daily=assertHddProtected(fixture,await h.disk('hdd'));
+ assert.deepEqual(daily.files.get('WORK/DOSCFG.TXT'),Buffer.from('KVTERM.COM 2 4 3\r\nNEXT\r\n'));
+ p.pass('Work batch, PATH, variables, append pipeline and failure preservation');
+ let s=await command(p,'KTOOL32.EXE echo mixed | KTOOL32.EXE upper >OUT.TXT');assert.equal(raw(s)[4],7);await command(p,'KTOOL32.EXE cat <IN.BIN >COPY.BIN');let exported=await h.disk('hdd'),disk=assertHddProtected(fixture,exported);assert.deepEqual(disk.files.get('WORK/OUT.TXT'),Buffer.from('MIXED\r\n'));assert.deepEqual(disk.files.get('WORK/COPY.BIN'),input);
  await command(p,'KTOOL32.EXE echo one two | KTOOL32.EXE upper | KTOOL32.EXE wc >COUNT.TXT');
  disk=assertHddProtected(fixture,await h.disk('hdd'));
  assert.deepEqual(disk.files.get('WORK/COUNT.TXT'),Buffer.from('1 lines 2 words 9 bytes\r\n'));
@@ -157,6 +165,14 @@ export async function shellTests(p,video){
  s=await until(s=>!raw(s)[12]&&raw(s)[13]===130&&active(s).length===1,'background cancellation reaps child');
  reclaimed(s);
  p.pass('Three-stage pipeline, byte/word/line counts, separate diagnostics, multi-job listing, targeted wait/cancel and single-job cancel');
+ const done=raw(s)[15];
+ await shellInput(p,'bg KTOOL32 wait\r');
+ s=await until(s=>raw(s)[12]&&liveJobs(s).length===1,'background command resolved through APPS');
+ await shellInput(p,'fg '+raw(s)[12]+'\r');
+ await h.key('CTRL+C');
+ s=await until(s=>raw(s)[15]>done&&!raw(s)[12]&&(raw(s)[7]|0)===-130&&active(s).length===1,'fg cancellation returns status and reaps child');
+ reclaimed(s);
+ p.pass('fg forwards Ctrl+C cancellation to a live job');
  // The interactive prompt must keep pumping I/O even with no more keys.
  // Wait for the CPU-side result before looking at the exported Work volume.
  const beforeBackground=raw(s)[15];
