@@ -68,7 +68,7 @@ async function cloneWrite(){
  await h.focus(0);await h.key('Q');
  good(await ended(),0,8);
  await h.run(1,'HDDRUN.EXE RD');
- good(await ended(1),1,66);
+ good(await ended(1),1,76);
  await h.exit(vector);await h.unchangedFd();
  const original=inspectHdd(clone),saved=assertHddProtected(clone,await h.disk('hdd'));
  assert.deepEqual(saved.files.get('WORK/DOSNOTE.TXT'),Buffer.from('K386TEST'));
@@ -78,7 +78,7 @@ async function cloneWrite(){
  assert.equal(saved.files.size,original.files.size+3);
  for(const [name,data] of original.files)assert.deepEqual(saved.files.get(name),data,name);
  await h.closeContext();
- h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, EMS multi-map and save/restore, XMS resize, nested locks, HMA and UMB, truncate, rename, trash, staged read/seek and rollback after invalid write');
+ h.pass('Unmarked Work volume: abort, retry, exclusive CREATE NEW, bounded writes, peer denial, EMS multi-map and save/restore, XMS resize, nested locks, segment mapping, virtual A20, HMA and split UMB, truncate, rename, trash, staged read/seek and rollback after invalid write');
 }
 async function standaloneSave(){
  const profile=h.manifest.standalone_hdd;
