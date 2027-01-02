@@ -92,14 +92,14 @@ async function lifecycle(){
  assert(blank.every((c,i)=>i%4===3?c===255:c===0),'unset gaiji are blank in the legacy renderer after a generation with private glyphs');
  await h.key('CTRL+E');await h.until(s=>s.cpu.views[1].state===0,'End unset generation');
  await h.run(1,'KVTERM.COM 2');s=await until(s=>ready(s,1)&&slot(s,1).generation!==old,'new generation after fault');assert.deepEqual(slot(s,1).font,Array(32).fill(0x42));assert(!(slot(s,1).meta.flags&2));assert.equal(slot(s).fontHash,a);
- const before=s.gui.cpu.heapPages;
+ const before=s.gui.cpu.heapPages, scratch=s.video.scratchPages;
  await h.focus(0);await h.type('q');await h.until(s=>s.cpu.views[0].state===0,'normal DOS exit');await h.focus(1);await h.key('CTRL+E');await h.until(s=>s.cpu.views[1].state===0,'force end display owner');
  // Keep a plain terminal running so the empty-desktop purge cannot mask a leak.
  await h.run(1,'KVTERM.COM 0');
  await until(s=>slot(s,1)?.cached===false&&slot(s,1).state===2,'plain text peer still running');
  await h.focus(0);
  await h.chord('GRPH','F4');
- const idle=await until(s=>slot(s)?.cached===false&&s.gui.cpu.heapPages<38,
+ const idle=await until(s=>slot(s)?.cached===false&&s.video.scratchPages>scratch&&s.gui.cpu.heapPages<38,
   'release shared video scratch after last display closes');
  assert.equal(idle.cpu.views[1].state,2);
  // Two 150 KiB snapshots and at least one 640x400 composition buffer.

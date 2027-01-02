@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { summarizeEndurance } from './kgui32-endurance.mjs';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assertHddProtected } from './kgui32-hdd-fat.mjs';
@@ -69,7 +70,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 488);
+    const state = desktop(0x800000 + firstWritable * 4096, 504);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -100,9 +101,11 @@ async function inspect() {
     if (get(state, 348) !== 0x3142474b) return null;
     const background = { full: get(state, 352), reused: get(state, 356), inactive: get(state, 360), suppressed: get(state, 364) };
     if (get(state, 368) !== 0x3143504b) return null;
+    if (get(state, 488) !== 0x3152474b) return null;
     if (get(state, 472) !== 0x3155474b) return null;
     if (get(state, 396) !== 0x3145474b) return null;
     const pressureStats = {
+      focusedReads:get(state,492), coveredBands:get(state,496), manualTrims:get(state,500),
       trimDelay:get(state,476), scratchPages:get(state,480), peakGapKiB:get(state,484),
       latency: { peak: get(state,420), queue: get(state,424), work: get(state,428),
         paint: get(state,432), source: get(state,436), launches: get(state,440), maxLaunch: get(state,444), searchMerges: get(state,448) },
@@ -444,6 +447,7 @@ async function verify(memory) {
       assert.equal(pressure.slots[i].client.token, slot.client.token);
     }
     let current = pressure;
+    const samples = [];
     const log = join(output, 'endurance.jsonl');
     await writeFile(log, '');
     const start = performance.now(), deadline = start + minutes * 60_000;
@@ -468,7 +472,12 @@ async function verify(memory) {
       const releaseMs = Math.round(performance.now() - closing);
       await tap(current.gui, 200, 14);
       await h.key('M');
-      const trimmed = await until(s => s.directory.capacity === tail && s.ram.free > pressure.ram.free,
+      // inspectGUI reads the CPU heap before the separate desktop observation.
+      // Establish the trim boundary first, then read fresh CPU counters.
+      await until(s => s.pressureStats.manualTrims > current.pressureStats.manualTrims,
+        'Free RAM acknowledged');
+      const trimmed = await until(s => s.directory.capacity === tail && s.ram.free > pressure.ram.free &&
+        s.pressureStats.manualTrims > current.pressureStats.manualTrims && !s.pressureStats.cacheBytes,
         'Return conventional pages and XMS after pressure');
       assert.equal(trimmed.directory.entries, pressure.directory.entries);
       if (tail === sampled.slots.length) assert.equal(trimmed.ram.free, sampled.ram.free, 'Return to eight-app XMS usage');
@@ -478,6 +487,11 @@ async function verify(memory) {
         assert.equal(trimmed.ram.dos, recovery[0].ram.dos, 'Largest free DOS block restored');
       }
       verifyPressure(trimmed);
+      const stats = trimmed.pressureStats;
+      assert(stats.focusedReads > current.pressureStats.focusedReads, 'Focused route used during close');
+      assert(stats.coveredBands > 0, 'Skip compositing beneath an opaque window');
+      assert(stats.allocations >= stats.frees);
+      const liveBlocks = stats.allocations - stats.frees;
       const closes = trimmed.pressureStats.close;
       assert.equal(closes.sent, close.sent + cycle + 1);
       assert.equal(closes.done, closes.sent, 'One acknowledgement per close across recycled generations');
@@ -515,7 +529,7 @@ async function verify(memory) {
           usPerRun:slot.cpuTicks===0xffffffff ? null : Math.round(ticks * 1e6 / (hz * runs)) };
       });
       const {queue, work, paint, source, maxLaunch, searchMerges} = live.pressureStats.latency;
-      const sample = { cycle: cycle + 1, closeMs, automatic, releaseMs, elapsedMs: Math.round(performance.now() - start),
+      const sample = { cycle: cycle + 1, liveBlocks, closeMs, automatic, releaseMs, elapsedMs: Math.round(performance.now() - start),
         inputPeak: { source: ['none','pointer','enter','menu','key'][source],
           queueMs:milliseconds(queue), workMs:milliseconds(work), paintMs:milliseconds(paint) },
         maxLaunchMs:milliseconds(maxLaunch), searchMerges,
@@ -523,9 +537,15 @@ async function verify(memory) {
         released: trimmed.ram, pressureStats: trimmed.pressureStats, generation: next.slots[tail].generation,
         heartbeat: live.gui.app.heartbeat, events: live.gui.app.events, background: live.background,
         runs: live.slots.map(slot => slot.runs) };
+      samples.push({pages: stats.heapPages, blocks: liveBlocks, gap: stats.extentGapKiB, closeMs});
       await appendFile(log, JSON.stringify(sample) + '\n');
       current = live;
     }
+    // The monitor may still be publishing a frame at the instant of a trim.
+    // Compare low water marks rather than treating a transient allocation as a leak.
+    const summary = summarizeEndurance(samples);
+    await writeFile(join(output,'endurance-summary.json'), JSON.stringify(summary, null, 2)+'\n');
+    assert.deepEqual(summary.growth, [], 'Persistent growth after repeated Free RAM');
     h.pass('XMS refusal rolls back, peers survive and repeated launch, trim and recovery preserve memory');
   }
   await h.exit(vector);
