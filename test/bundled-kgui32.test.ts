@@ -150,8 +150,9 @@ describe('independent native PM32 GUI image',()=>{
    'K386TEST.COM','XARRAY.EXE','BADABI.EXE','BADENT.EXE','BADELF.EXE','BADOVR.EXE','BADSIZE.EXE','BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE','HEAP32.EXE',
    'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
    'PORT.EXE','FPU.EXE','TIMER.EXE','MEMORY.EXE','PROCESS.EXE','INTWAIT.EXE']);
-  expect(manifest.legacy_fd_only_omissions).toEqual(['K32RUN.EXE']);
+  expect(manifest.legacy_fd_only_omissions).toEqual(['K32RUN.EXE','MANDEL.BAS']);
   const standalone=openDiskImage(readFileSync('public/kgui32/'+manifest.standalone_hdd.image),manifest.standalone_hdd.image);
+  expect(fatReadFile(standalone,'MANDEL.BAS').length).toBeGreaterThan(0);
   expect(fatReadFile(standalone,'K32RUN.EXE').length).toBeGreaterThan(1024);
   expect(manifest.fd_omitted_aliases).toEqual(['EDIT98.EXE']);
   for(const [image,prefix] of [[manifest.image,''],[manifest.standalone_hdd.image,'APPS/']]){
@@ -246,6 +247,7 @@ describe('independent native PM32 GUI image',()=>{
    expect(Buffer.from(fatReadFile(boot,'APPS/'+name))).toEqual(pkg);
    expect(fatList(hd,'APPS').some(e=>e.name===name.replace('.KGP','.EXE'))).toBe(false);
   }
+  expect(fatReadFile(fd,'MANDEL.BAS')).toEqual(fatReadFile(boot,'MANDEL.BAS'));
   expect(fatFreeSpace(fd).free).toBe(d.fd_free_bytes);
   expect(d.fd_free_bytes).toBeGreaterThan(d.legacy_fd_free_bytes+65536);
   expect(fatFreeSpace(hd).free).toBe(d.hdd.initial_free_bytes);

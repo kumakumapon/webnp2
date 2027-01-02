@@ -18,7 +18,7 @@ export async function inspectVideo(page){
   for(let i=0;i<1024;i++){const p=d(table,i*4);if((p&7)===7){physical=p&0xfffff000;break;}}
   if(!physical)return null;
   const rootAt=base+physical;
-  if(rootAt<0||rootAt+236>heap.length||!Array.from({length:64},(_,i)=>heap[rootAt+i]===r.charCodeAt(880+i)).every(Boolean))return null;
+  if(rootAt<0||rootAt+504>heap.length||!Array.from({length:64},(_,i)=>heap[rootAt+i]===r.charCodeAt(880+i)).every(Boolean))return null;
   const u=o=>(heap[rootAt+o]|heap[rootAt+o+1]<<8|heap[rootAt+o+2]<<16|heap[rootAt+o+3]<<24)>>>0;
   const dynamic=u(212)===0x3256474b;
   if(![0x3156474b,0x3256474b].includes(u(212))||u(220)!==153600)return null;
@@ -52,7 +52,7 @@ export async function inspectVideo(page){
    const pages=[0,1].map(page=>Array.from({length:4},(_,p)=>({hash:hash(raw((page?(p===3?0xc0000:0xc8000+p*32768):(p===3?0xe0000:0xa8000+p*32768)),32768)),sample:Array.from(raw((page?(p===3?0xc0000:0xc8000+p*32768):(p===3?0xe0000:0xa8000+p*32768)),32))})));
    return {cached:true,generation,revision,state,cr3,origin,meta,pages,font:Array.from(font.slice(0,32)),fontHash:hash(font),rawFont:live?Array.from(raw(0xa5000,32)):null,planeHashes:planes.map(hash),sample:planes.map(p=>Array.from(p.slice(0,32))),codes:Array.from({length:160},(_,i)=>word(b,137216+i*2)),attributes:Array.from({length:160},(_,i)=>word(b,145408+i*2)),privatePages,fontPte:pte(0xa5),fontEqual,graphEqual,textEqual,consistent:generation===nativeGeneration&&revision===nativeRevision&&fontEqual&&graphEqual&&textEqual};
   });
-  return {helper:helper?{ready:w(helper,12),busy:w(helper,14),calls:d(helper,24),rejected:d(helper,28),stackGuard:d(helper,32),generations:[0,1,2,3].map(i=>d(helper,36+i*4))}:null,slots};
+  return {scratchPages:u(472)===0x3155474b?u(480):0,helper:helper?{ready:w(helper,12),busy:w(helper,14),calls:d(helper,24),rejected:d(helper,28),stackGuard:d(helper,32),generations:[0,1,2,3].map(i=>d(helper,36+i*4))}:null,slots};
  },{runtime:s.gui?.runtime,mixed:s.cpu?.mixedAddress});
  return s;
 }
