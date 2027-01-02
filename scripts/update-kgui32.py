@@ -64,7 +64,7 @@ RELOCATED = ('KGCALC.EXE', 'KGCLOCK.EXE', 'KGCAL.EXE', 'KGSET.EXE', 'KGFILES.EXE
 
 # Keep the original K386 diagnostics and the duplicate DOS editor executable
 # on their own disks. The complete GUI floppy still includes EDIT.EXE.
-FD_OMITTED_DIAGNOSTICS = ('MEM32.EXE', 'XARRAY32.EXE', 'K32MIX.COM', 'KRESCHK.COM', 'K32MEM.EXE', 'K32CPU.COM','XMEM.EXE','XCHILD.EXE','KHELLO.EXE','CASE.EXE','FAULT.EXE','KFILE.EXE',
+FD_OMITTED_DIAGNOSTICS = ('MEM32.EXE', 'XARRAY32.EXE', 'K32MIX.COM', 'KRESCHK.COM', 'K32MEM.EXE', 'K32CPU.COM','XMEM.EXE','XCHILD.EXE','KHELLO.EXE','CASE.EXE','FAULT.EXE','KFILE.EXE','EMSCHK.COM','XMSCHK.COM','P98TEST.COM','KDATA.TXT','MANSMOKE.BAS','FUNCTEST.BAS',
                           'K386TEST.COM', 'XARRAY.EXE', 'BADABI.EXE', 'BADENT.EXE',
                           'BADELF.EXE', 'BADOVR.EXE', 'BADSIZE.EXE', 'BADPTR32.EXE','BADMZ.EXE','BADAPP.EXE','BADTIMER.EXE','ROMWRITE.EXE','MZTEST.EXE','FLAGS.EXE','DF.EXE','DTA.EXE','KEYCHK.EXE', 'HEAP32.EXE',
                           'FILE32.EXE','INPUT32.EXE','SPIN32.EXE','HELLO32.EXE','K386CPU.COM',
@@ -317,7 +317,7 @@ def main():
         'fd_omitted_aliases':list(FD_OMITTED_ALIASES),
         'fd_shared_notices':list(FD_SHARED_NOTICES),
         'legacy_fd_only_omissions':['K32RUN.EXE'],
-        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':32,'shared_records':True,'max_children':30,'broker_version':3,'dynamic_xms':True,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':16,'message_pool':64,'pipes':32,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':'dynamic','background_pipelines':True,'shell_services':True,'separate_console_stderr':True,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
+        'process_api':{'version':1,'feature':512,'helper':'K32PROC.EXE','shell':'KSH32.EXE','tools':'KTOOL32.EXE','diagnostics':['PROCTEST.EXE','KPRUN.COM'],'gui_independent':True,'records':32,'shared_records':True,'max_children':30,'broker_version':3,'dynamic_xms':True,'parent_owns_children':True,'generation_checked':True,'orphan_cancellation':True,'message_bytes':64,'message_slots':16,'message_pool':64,'pipes':32,'pipe_bytes':512,'stream_chunk_bytes':256,'shell_pipeline_commands':5,'background_jobs':'dynamic','background_pipelines':True,'shell_services':True,'separate_console_stderr':True,'stderr_redirect':True,'work_commands':True,'batch_repeat_limit':100,'independent_ipc':'receiver-admits-live-peer','shell_line_bytes':126,'redirection_max_bytes':1048576,'retains_original_on_failure':True},
         'dos_terminal_modes':{'version':2,'grcg':['tdw','rmw','compare','indirect'],'egc':['mask','fill','cpu-rop','movsw-shift','cross-word'],'bios_line':True,'helper':'KV98VID.EXE','diagnostic':'KVTERM.COM',
             'columns':[40,80],'rows':[20,25],'gaiji_glyphs':188,'private_vram_bytes':262144,'graphics_pages':2,'independent_access_display_pages':True,'backing_bytes':950272,'private_glyph_offset':675840,'extended_diagnostic':'KVEXT.COM','bios18_functions':[10,11,12,13,14,17,18,19,22,64,65,66],'keyboard_functions':[0,1,2,3,5],'dos_console_flush':True,'word_io_ports':[96,98,160,162,164,166],'denied_io_widths':[32],
             'graphics_max_width':640,'graphics_max_height':400,'graphics_colors':16,

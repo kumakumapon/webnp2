@@ -116,10 +116,27 @@ async function command(p,line,expected=0){const before=raw(await p.untilProcess(
 async function shell(p){await p.h.key('F2');await p.h.click(130,302);return p.untilProcess(s=>raw(s)[0]===0x3248534b&&raw(s)[10]===0,'F2 protected shell tile');}
 export async function shellTests(p,video){
  const {h,untilProcess:until}=p,input=Buffer.from(Array.from({length:70001},(_,i)=>(i*11+3)&255)),original=Buffer.from('ORIGINAL\r\n');let fixture=withHddFile(p.original,'IN.BIN',input);fixture=withHddFile(fixture,'OUT.TXT',original);fixture=withHddFile(fixture,'LOCK.TXT',original,33);fixture=withHddFile(fixture,'STALE.TXT',original);
+ const jp=Buffer.from([0x82,0xa0,0x81,0x7c]);
+ fixture=withHddFile(fixture,'WORKFLOW.TXT',Buffer.concat([
+  Buffer.from('mkdir BOX\r\ncopy RAW.TXT BOX\\DATA.TXT\ncd BOX\nsort DATA.TXT >SORT.TXT\nfind apple <SORT.TXT >HITS.TXT\ndir H?TS.* >LIST.TXT\nmove DATA.TXT OLD.TXT\ndel OLD.TXT\ntry KTOOL32 exit 7\nif errorlevel 7 echo caught >RESULT.TXT\nif exist HITS.TXT echo ok >>RESULT.TXT\nrepeat 2 echo '),
+  jp,Buffer.from(' >>RESULT.TXT\nKTOOL32 error 2>DIAG.TXT >STD.TXT\ncd ..\n')]));
+ fixture=withHddFile(fixture,'RAW.TXT',Buffer.from('pear\napple\napples'));
  fixture=withHddFile(fixture,'KSHINIT.TXT',Buffer.from('set boot=ready\r\n'));
  fixture=withHddFile(fixture,'DAILY.TXT',Buffer.from('rem profile\r\npath tools;apps\r\nset app=KVTERM.COM\necho %app% 2 4 3 >DOSCFG.TXT\necho next | upper >>DOSCFG.TXT\r\n'));
  fixture=withHddFile(fixture,'STOP.TXT',Buffer.from('KTOOL32 exit 37 >>DOSCFG.TXT\necho unexpected >DOSCFG.TXT'));
  let vector=await h.bootHdd(fixture,true,32);await shell(p);
+ await command(p,'batch WORKFLOW.TXT');
+ const work=assertHddProtected(fixture,await h.disk('hdd')).files;
+ assert.equal(work.get('WORK/BOX/SORT.TXT').toString(),'apple\r\napples\r\npear\r\n');
+ assert.equal(work.get('WORK/BOX/HITS.TXT').toString(),'apple\r\napples\r\n');
+ assert.equal(work.get('WORK/BOX/LIST.TXT').toString(),'HITS.TXT 15\r\n');
+ assert.deepEqual(work.get('WORK/KTRASH/BOX/OLD.TXT'),work.get('WORK/RAW.TXT'));
+ assert(!work.has('WORK/BOX/OLD.TXT')&&!work.has('WORK/BOX/DATA.TXT'));
+ const nl=Buffer.from('\r\n');
+ assert.deepEqual(work.get('WORK/BOX/RESULT.TXT'),Buffer.concat([Buffer.from('caught\r\nok\r\n'),jp,nl,jp,nl]));
+ assert.equal(work.get('WORK/BOX/DIAG.TXT').toString(),'KTOOL32 diagnostic\r\n');
+ assert.equal(work.get('WORK/BOX/STD.TXT').length,0);
+ p.pass('KSH32 Work workflow, wildcard list, trash, conditions, Shift-JIS repeat and stderr');
  await command(p,'batch DAILY.TXT');
  await command(p,'saveenv');
  await shellInput(p,'ec');
