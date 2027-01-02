@@ -106,4 +106,4 @@ cd ..
 - `try` は失敗時も終了コードを保持して続行します。`if errorlevel N` は直前の結果がN以上、`if exist` は読めるファイルが存在するときに実行します。`repeat` は1〜100回です。制御文は1行につき1つです。
 - `2>` は対応SDKの標準エラーを別ファイルに保存します。終了に成功したとき、通常出力と標準エラーを順に保存します。別々に確定するため、2件目の保存失敗時も1件目の変更は残ります。
 
-KGUI32のFD版では容量確保のため、EMSCHK.COM、XMSCHK.COM、P98TEST.COM、KDATA.TXT、MANSMOKE.BAS、FUNCTEST.BASを省きました。単独起動HDDには引き続き収録しています。
+KGUI32のFD版では容量確保のため、EMSCHK.COM、XMSCHK.COM、P98TEST.COM、MANSMOKE.BAS、FUNCTEST.BASを省きました。単独起動HDDには引き続き収録しています。
