@@ -8,7 +8,7 @@ import { toolsHarness } from './kgui32-tools-harness.mjs';
 
 const [base = 'http://127.0.0.1:4173/webnp2/', output = 'test-results/dynamic', video = 'pegc'] = process.argv.slice(2);
 // An explicit duration selects the 16 MiB endurance scenario. CI runs
-// all three scenarios with the same invariants and three pressure cycles.
+// all three scenarios with the same invariants and five pressure cycles.
 const minutes = Number(process.argv[5] ?? 0);
 assert.ok(Number.isInteger(minutes) && minutes >= 0 && minutes <= 240, 'Expected 0..240 endurance minutes');
 const h = await toolsHarness(base, output, video, {touch:true,viewport:{width:390,height:844}});
@@ -69,7 +69,7 @@ async function inspect() {
       return new DataView(data.buffer);
     }
     const firstWritable = Array.from({ length: 1024 }, (_, i) => i).find(i => (dword(table, i * 4) & 7) === 7);
-    const state = desktop(0x800000 + firstWritable * 4096, 472);
+    const state = desktop(0x800000 + firstWritable * 4096, 488);
     const get = (s, at) => s.getUint32(at, true);
     if (!state || get(state, 0) !== 0x3147554b || get(state, 256) !== 0x3157474b) return null;
     const windows = get(state, 260), stride = get(state, 264), count = get(state, 268);
@@ -100,8 +100,10 @@ async function inspect() {
     if (get(state, 348) !== 0x3142474b) return null;
     const background = { full: get(state, 352), reused: get(state, 356), inactive: get(state, 360), suppressed: get(state, 364) };
     if (get(state, 368) !== 0x3143504b) return null;
+    if (get(state, 472) !== 0x3155474b) return null;
     if (get(state, 396) !== 0x3145474b) return null;
     const pressureStats = {
+      trimDelay:get(state,476), scratchPages:get(state,480), peakGapKiB:get(state,484),
       latency: { peak: get(state,420), queue: get(state,424), work: get(state,428),
         paint: get(state,432), source: get(state,436), launches: get(state,440), maxLaunch: get(state,444), searchMerges: get(state,448) },
       close: { sent:get(state,452), done:get(state,456), cancelled:get(state,460),
@@ -148,6 +150,7 @@ function verifyPressure({pressureStats:p, ram}) {
   assert.equal((queue + work + paint) & 0xffffff, peak, 'Peak input phases use the same 24-bit clock');
   assert(launches >= 8 && maxLaunch > 0);
   assert(p.timing.frames > 0 && p.timing.inputs > 0 && p.samples > 0);
+  assert(p.peakGapKiB >= p.extentGapKiB);
   assert.equal(p.extentGapKiB, ram.free-ram.largest);
   assert([0,192*1024,448*1024].includes(p.budget));
   assert(p.cacheBytes <= p.budget);
@@ -444,21 +447,25 @@ async function verify(memory) {
     const log = join(output, 'endurance.jsonl');
     await writeFile(log, '');
     const start = performance.now(), deadline = start + minutes * 60_000;
-    for (let cycle = 0; cycle < 3 || performance.now() < deadline; cycle++) {
-      if (cycle >= 3) await h.page().waitForTimeout(Math.min(60_000, Math.max(0, deadline - performance.now())));
+    for (let cycle = 0; cycle < 5 || performance.now() < deadline; cycle++) {
+      if (cycle >= 5) await h.page().waitForTimeout(Math.min(60_000, Math.max(0, deadline - performance.now())));
       await until(s => s.gui.app.active === tail + 2, 'Files still focused after launch or refusal');
+      const closing = performance.now();
       await h.chord('GRPH', 'F4');
       await until(s => !s.slots[tail] || (!s.slots[tail].handle && !s.slots[tail].state && !s.slots[tail].window.open),
         'Close Files and release its XMS handle');
-      if (!cycle) {
+      const closeMs = Math.round(performance.now() - closing);
+      const automatic = cycle % 4 === 0;
+      if (automatic) {
         const idle = await until(s => s.directory.capacity === tail &&
           s.pressureStats.automatic > current.pressureStats.automatic,
-          // Thirty guest-clock polls can exceed two host minutes on shared runners.
           'Idle GUI owner returns conventional client pages without Free RAM', 240_000);
         verifyPressure(idle);
+        assert([2,4,8].includes(idle.pressureStats.trimDelay), 'Short grace period at high occupancy');
         assert.equal(idle.pressureStats.framePages, current.pressureStats.framePages-1);
         assert(idle.slots.every(registered));
       }
+      const releaseMs = Math.round(performance.now() - closing);
       await tap(current.gui, 200, 14);
       await h.key('M');
       const trimmed = await until(s => s.directory.capacity === tail && s.ram.free > pressure.ram.free,
@@ -508,7 +515,7 @@ async function verify(memory) {
           usPerRun:slot.cpuTicks===0xffffffff ? null : Math.round(ticks * 1e6 / (hz * runs)) };
       });
       const {queue, work, paint, source, maxLaunch, searchMerges} = live.pressureStats.latency;
-      const sample = { cycle: cycle + 1, elapsedMs: Math.round(performance.now() - start),
+      const sample = { cycle: cycle + 1, closeMs, automatic, releaseMs, elapsedMs: Math.round(performance.now() - start),
         inputPeak: { source: ['none','pointer','enter','menu','key'][source],
           queueMs:milliseconds(queue), workMs:milliseconds(work), paintMs:milliseconds(paint) },
         maxLaunchMs:milliseconds(maxLaunch), searchMerges,
