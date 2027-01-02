@@ -33,6 +33,7 @@ export async function inspectVideo(page){
    const pte=page=>d(read(cr3+4096+page*4,4),0);
    const pointer=dynamic?app(u(216)+id*4,4):null;
    if(!uint(valid,id*4)){
+    if(dynamic&&!state&&pointer&&!uint(pointer,0))return {cached:false,state};
     if(!dynamic||!live||!cr3||!pointer||uint(pointer,0)||generation!==nativeGeneration||revision!==nativeRevision)return null;
     const fontPte=pte(0xa5),start=base+(fontPte&0xfffff000);
     if(!(fontPte&1)||start<0||start+32>heap.length)return null;
